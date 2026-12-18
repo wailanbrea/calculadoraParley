@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { gameStartTime, gameTimeLabel, compareGameTimes } from '../utils/hceTime';
 
 // Catálogo completo de equipos MLB con códigos y alias de búsqueda
 export const MLB_TEAMS = [
@@ -181,6 +182,7 @@ export default function HCEComparador({ config }) {
   const [importing, setImporting] = useState(false);
   const [hasExtension, setHasExtension] = useState(false);
   const [syncingWithExt, setSyncingWithExt] = useState(false);
+  const syncTimeout = useRef(null);
 
   const notify = (msg, type = 'success') => {
     setNotification({ msg, type });
@@ -283,6 +285,7 @@ export default function HCEComparador({ config }) {
         setHasExtension(true);
       }
       if (e.data?.type === 'CALCPARLEY_SYNC_RESULT') {
+        clearTimeout(syncTimeout.current);
         setSyncingWithExt(false);
         const bol = e.data.betonlineCount || 0;
         const cris = e.data.betcrisCount || 0;
@@ -296,7 +299,7 @@ export default function HCEComparador({ config }) {
           notify(`✅ Betcris: ${cris} partidos. 💡 BetOnline: ${e.data.bolNote || 'Verifica la pestaña de BetOnline'}`, 'info');
           loadData();
         } else {
-          notify(e.data.crisNote || e.data.error || 'No se detectaron líneas en ninguna casa. Asegúrate de tener abiertas las pestañas de BetOnline y Betcris.', 'error');
+          notify([e.data.bolNote, e.data.crisNote, e.data.error].filter(Boolean).join(' · ') || 'No se detectaron líneas en ninguna casa. Asegúrate de tener abiertas las pestañas de BetOnline y Betcris.', 'error');
         }
       }
     };
@@ -314,11 +317,13 @@ export default function HCEComparador({ config }) {
     return () => {
       clearInterval(interval);
       clearTimeout(pingTimer);
+      clearTimeout(syncTimeout.current);
       window.removeEventListener('message', handleMessage);
     };
   }, []);
 
   const handleTriggerExtensionSync = () => {
+    clearTimeout(syncTimeout.current);
     setSyncingWithExt(true);
     notify('⏳ Sincronizando BetOnline y Betcris en segundo plano...', 'info');
     window.postMessage({
@@ -326,8 +331,8 @@ export default function HCEComparador({ config }) {
       targetApi: window.location.origin + window.location.pathname.replace(/\/[^/]*$/, '') + '/api.php'
     }, '*');
 
-    // Timeout de seguridad de 25s
-    setTimeout(() => {
+    // El escaneo de varias páginas puede tardar hasta dos minutos.
+    syncTimeout.current = setTimeout(() => {
       setSyncingWithExt(prev => {
         if (prev) {
           notify('La sincronización tardó demasiado. Asegúrate de tener Betcris abierto.', 'error');
@@ -335,7 +340,7 @@ export default function HCEComparador({ config }) {
         }
         return false;
       });
-    }, 25000);
+    }, 120000);
   };
 
   // Emparejamiento inteligente de partidos entre BetOnline y Betcris
@@ -354,7 +359,8 @@ export default function HCEComparador({ config }) {
         id: key,
         away: awayTeam,
         home: homeTeam,
-        time: g.time || 'Hoy',
+        time: gameTimeLabel(g),
+        startTimestamp: gameStartTime(g),
         betonline: {
           total: (g.total !== undefined && g.total !== null) ? Number(g.total) : ((g.line !== undefined && g.line !== null) ? Number(g.line) : null),
           overOdds: (g.over_odds !== undefined && g.over_odds !== null) ? Number(g.over_odds) : ((g.over !== undefined && g.over !== null) ? Number(g.over) : null),
@@ -385,12 +391,17 @@ export default function HCEComparador({ config }) {
       if (map.has(key)) {
         const item = map.get(key);
         item.betcris = crisData;
+        if (g.startTime || !Number.isFinite(item.startTimestamp)) {
+          item.startTimestamp = gameStartTime(g);
+          item.time = gameTimeLabel(g);
+        }
       } else {
         map.set(key, {
           id: key,
           away: awayTeam,
           home: homeTeam,
-          time: g.time || 'Hoy',
+          time: gameTimeLabel(g),
+          startTimestamp: gameStartTime(g),
           betonline: null,
           betcris: crisData,
           manual: null
@@ -459,14 +470,7 @@ export default function HCEComparador({ config }) {
       };
     });
 
-    // Ordenar: primero los que tienen ambas líneas, luego por hora/nombre
-    return list.sort((a, b) => {
-      if (a.status === 'divergent' && b.status !== 'divergent') return -1;
-      if (b.status === 'divergent' && a.status !== 'divergent') return 1;
-      if (a.betonline && a.betcris && (!b.betonline || !b.betcris)) return -1;
-      if (b.betonline && b.betcris && (!a.betonline || !a.betcris)) return 1;
-      return a.away.code.localeCompare(b.away.code);
-    });
+    return list.sort(compareGameTimes);
   }, [data]);
 
   // Filtrado por búsqueda y categoría
