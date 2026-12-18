@@ -1788,14 +1788,17 @@ function nfl_multi_cached(array $jobs, int $conc = 4) {
             $handles = [];
             foreach ($chunk as $i => $j) {
                 $hdrs = [
-                    'Accept: application/json',
                     'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
                     'Referer: https://www.nfl.com/'
                 ];
-                // Bearer solo para api.nfl.com: el relay jina rechaza peticiones con Authorization.
-                if (!$viaJina && strpos($j['url'], 'api.nfl.com') !== false) {
-                    $tok = nfl_token($tErr);
-                    if ($tok) $hdrs[] = 'Authorization: Bearer ' . $tok;
+                // Al relay NO se manda Accept: application/json (devuelve un envelope
+                // {code,data} en vez del JSON crudo) ni Authorization (las rechaza).
+                if (!$viaJina) {
+                    $hdrs[] = 'Accept: application/json';
+                    if (strpos($j['url'], 'api.nfl.com') !== false) {
+                        $tok = nfl_token($tErr);
+                        if ($tok) $hdrs[] = 'Authorization: Bearer ' . $tok;
+                    }
                 }
                 $ch = curl_init($viaJina ? 'https://r.jina.ai/' . $j['url'] : $j['url']);
                 curl_setopt_array($ch, [
