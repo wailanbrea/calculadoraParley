@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BSolutions Parley Sync",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "Sincronizador automático de líneas MLB (HCE / R+H+E) para CalculadoraParley desde BetOnline y Betcris.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -35,14 +35,19 @@
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],
-      "js": ["content_calcparley.js"],
+      "js": [
+        "content_calcparley.js"
+      ],
       "run_at": "document_start"
     },
     {
       "matches": [
-        "<all_urls>"
+        "https://be.betcris.do/*",
+        "https://be.betcris.com/*"
       ],
-      "js": ["content_betcris.js"],
+      "js": [
+        "content_betcris.js"
+      ],
       "run_at": "document_idle"
     }
   ]

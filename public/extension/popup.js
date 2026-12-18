@@ -42,7 +42,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnSync.disabled = false;
       btnText.textContent = 'Sincronizar Líneas Ahora';
 
-      if (!response) {
+      if (chrome.runtime.lastError || !response) {
         logBox.innerHTML = '❌ Sin respuesta del background worker.';
         return;
       }
@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         logBox.innerHTML = `
           <div style="color: #f87171; font-weight: bold; margin-bottom: 4px;">⚠️ 0 líneas encontradas</div>
           <div style="font-size: 11px; color: #cbd5e1; margin-top: 4px;">
-            ${response.crisNote || 'Abre el partido en Betcris o asegúrate de que la pestaña de BetOnline esté cargada.'}
+            ${[response.bolNote, response.crisNote, response.error].filter(Boolean).join(' · ') || 'No se encontraron líneas HCE disponibles.'}
           </div>
         `;
       }
