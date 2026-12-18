@@ -2,21 +2,23 @@ import React from 'react';
 
 // Propuestas NFL — módulo nuevo. Placeholder inicial: la lógica de propuestas
 // (líneas, parleys y comparación entre casas) se agregará sobre esta base.
+// Colores tomados de las variables del tema claro de la app (index.css).
 const styles = {
-  page: { padding: '1.5rem', color: '#f8fafc' },
+  page: { padding: '1.5rem', color: 'var(--text-main)' },
   header: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' },
   icon: { fontSize: '2rem' },
-  title: { margin: 0, fontSize: '1.4rem' },
-  subtitle: { margin: '0.25rem 0 0', color: '#94a3b8', fontSize: '0.9rem' },
+  title: { margin: 0, fontSize: '1.4rem', color: 'var(--text-main)' },
+  subtitle: { margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.9rem' },
   card: {
-    background: 'rgba(15, 23, 42, 0.6)',
-    border: '1px solid rgba(148, 163, 184, 0.15)',
+    background: 'var(--bg-glass)',
+    border: '1px solid var(--border-glass)',
     borderRadius: '12px',
+    boxShadow: 'var(--shadow-premium)',
     padding: '1.5rem',
     maxWidth: '720px'
   },
-  cardTitle: { margin: 0, color: '#f8fafc', fontSize: '1.05rem' },
-  cardText: { color: '#94a3b8', marginTop: '0.5rem', lineHeight: 1.5 }
+  cardTitle: { margin: 0, color: 'var(--text-main)', fontSize: '1.05rem' },
+  cardText: { color: 'var(--text-muted)', marginTop: '0.5rem', lineHeight: 1.5 }
 };
 
 export default function PropuestasNFL() {
