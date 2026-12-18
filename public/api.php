@@ -1767,7 +1767,7 @@ function nfl_espn_fetch_cached($url, $key, $ttl = 90, &$error = null) {
 
 // Fetch en paralelo (curl_multi) con caché por archivo y fallback a relay jina.
 // $jobs: lista de ['url'=>, 'cache'=>ruta, 'ttl'=>int]; devuelve index => ['data'=>decoded|null,'error'=>?string].
-function nfl_multi_cached(array $jobs) {
+function nfl_multi_cached(array $jobs, int $conc = 4) {
     $tErr = null;
     $out = [];
     $miss = [];
@@ -1778,65 +1778,73 @@ function nfl_multi_cached(array $jobs) {
         }
         $miss[$i] = $j;
     }
-    $round = function (array $list, bool $viaJina) {
+    // Ronda paralela en chunks: limita conexiones simultaneas (los relays
+    // limitan ráfagas grandes; con conc alto todo fallaba en el VPS).
+    $round = function (array $list, bool $viaJina, int $c) use (&$tErr) {
         $res = [];
         if (!$list) return $res;
-        $mh = curl_multi_init();
-        $handles = [];
-        foreach ($list as $i => $j) {
-            $ch = curl_init($viaJina ? 'https://r.jina.ai/' . $j['url'] : $j['url']);
-            curl_setopt_array($ch, [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_ENCODING => '',
-                CURLOPT_CONNECTTIMEOUT => 6,
-                CURLOPT_TIMEOUT => 25,
-                CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                CURLOPT_HTTPHEADER => [
-                    'Accept: application/json',
-                    'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                    'Referer: https://www.nfl.com/',
-                    'Authorization: Bearer ' . (nfl_token($tErr) ?? '')
-                ]
-            ]);
-            $handles[$i] = $ch;
-            curl_multi_add_handle($mh, $ch);
-        }
-        $active = null;
-        do { curl_multi_exec($mh, $active); if ($active > 0) usleep(20000); } while ($active > 0);
-        foreach ($handles as $i => $ch) {
-            $body = curl_multi_getcontent($ch);
-            $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            curl_multi_remove_handle($mh, $ch);
-            curl_close($ch);
-            $data = null; $err = null;
-            if ($code === 200 && $body !== '') {
-                $data = json_decode($body, true);
-                if ($data === null) $err = 'decode';
-            } else {
-                $err = 'http ' . $code;
+        foreach (array_chunk($list, max(1, $c), true) as $chunk) {
+            $mh = curl_multi_init();
+            $handles = [];
+            foreach ($chunk as $i => $j) {
+                $ch = curl_init($viaJina ? 'https://r.jina.ai/' . $j['url'] : $j['url']);
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_ENCODING => '',
+                    CURLOPT_CONNECTTIMEOUT => 6,
+                    CURLOPT_TIMEOUT => 25,
+                    CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                    CURLOPT_HTTPHEADER => [
+                        'Accept: application/json',
+                        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                        'Referer: https://www.nfl.com/',
+                        'Authorization: Bearer ' . (nfl_token($tErr) ?? '')
+                    ]
+                ]);
+                $handles[$i] = $ch;
+                curl_multi_add_handle($mh, $ch);
             }
-            if ($data !== null && !empty($list[$i]['cache'])) {
-                @file_put_contents($list[$i]['cache'], json_encode($data), LOCK_EX);
+            $active = null;
+            do { curl_multi_exec($mh, $active); if ($active > 0) usleep(20000); } while ($active > 0);
+            foreach ($handles as $i => $ch) {
+                $body = curl_multi_getcontent($ch);
+                $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+                $data = null; $err = null;
+                if ($code === 200 && $body !== '') {
+                    $data = json_decode($body, true);
+                    if ($data === null) $err = 'decode';
+                } else {
+                    $err = 'http ' . $code;
+                }
+                if ($data !== null && !empty($chunk[$i]['cache'])) {
+                    @file_put_contents($chunk[$i]['cache'], json_encode($data), LOCK_EX);
+                }
+                $res[$i] = ['data' => $data, 'error' => $err];
             }
-            $res[$i] = ['data' => $data, 'error' => $err];
+            curl_multi_close($mh);
         }
-        curl_multi_close($mh);
         return $res;
     };
-    $r1 = $round($miss, false);
-    $retry = [];
+    $r1 = $round($miss, false, $conc);
+    $pending = [];
     foreach ($miss as $i => $j) {
         if ($r1[$i]['data'] !== null) $out[$i] = $r1[$i];
-        else $retry[$i] = $j;
+        else $pending[$i] = $j;
     }
-    if ($retry) {
-        $r2 = $round($retry, true);
-        foreach ($retry as $i => $j) {
-            $out[$i] = $r2[$i]['data'] !== null
-                ? $r2[$i]
-                : ['data' => null, 'error' => $r2[$i]['error'] ?? 'jina fail'];
+    // Reintentos por relay con concurrencia baja y backoff: sobrevive rate limits.
+    foreach ([[3, 0], [2, 1500000]] as [$c, $sleepUs]) {
+        if (!$pending) break;
+        if ($sleepUs) usleep($sleepUs);
+        $rr = $round($pending, true, $c);
+        foreach ($pending as $i => $j) {
+            if ($rr[$i]['data'] !== null) { $out[$i] = $rr[$i]; unset($pending[$i]); }
         }
+    }
+    foreach ($pending as $i => $j) {
+        $out[$i] = ['data' => null, 'error' => $r1[$i]['error'] ?? 'fetch fail'];
     }
     ksort($out);
     return $out;
@@ -1915,7 +1923,7 @@ if ($action === 'nfl_compare') {
             'ttl' => 60
         ];
     }
-    foreach (nfl_multi_cached($sbJobs) as $r) {
+    foreach (nfl_multi_cached($sbJobs, 3) as $r) {
         if ($r['data'] === null) { if ($sbErr === null) $sbErr = $r['error']; continue; }
         foreach (($r['data']['events'] ?? []) as $ev) {
             $id = $ev['id'] ?? null;
@@ -1945,7 +1953,7 @@ if ($action === 'nfl_compare') {
             'ttl' => 90
         ];
     }
-    $sumRes = nfl_multi_cached($sumJobs);
+    $sumRes = nfl_multi_cached($sumJobs, 3);
     foreach ($sumMap as $i => [$ev, $away, $home, $comp]) {
         $r = $sumRes[$i] ?? ['data' => null, 'error' => 'missing'];
         $m = $r['data'] !== null ? nfl_espn_parse($r['data'], $away, $home) : null;
@@ -2010,7 +2018,7 @@ if ($action === 'nfl_compare') {
                 'ttl' => 120
             ];
         }
-        $gdRes = nfl_multi_cached($gdJobs);
+        $gdRes = nfl_multi_cached($gdJobs, 6);
         foreach ($gdMap as $i => [$g, $away, $home]) {
             $r = $gdRes[$i] ?? ['data' => null, 'error' => 'missing'];
             $m = $r['data'] !== null ? nfl_com_parse($r['data'], $away, $home) : null;
