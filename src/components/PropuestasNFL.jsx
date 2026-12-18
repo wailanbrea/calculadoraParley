@@ -57,12 +57,6 @@ function GameCard({ g }) {
   const match = g.match;
   const fmt = v => (v === null || v === undefined ? '—' : v);
   const fmtBool = v => (v === null || v === undefined ? '—' : (v ? 'SI' : 'NO'));
-  const fmtMin = v => {
-    if (v === null || v === undefined || isNaN(v)) return '—';
-    const m = Math.floor(v);
-    const s = Math.round((v - m) * 60);
-    return `${m}:${String(s).padStart(2, '0')} min`;
-  };
   // Regla: primera anotación <= 8:00 (480 s) => SI; >= 8:01 => NO.
   const fmtSiNo8 = v => (v === null || v === undefined || isNaN(v) ? '—' : (v * 60 <= 480 ? 'SI' : 'NO'));
   const rows = [
@@ -133,12 +127,12 @@ export default function PropuestasNFL() {
     try {
       const s = localStorage.getItem('nfl_date');
       if (/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return s;
-    } catch (e) { /* storage no disponible */ }
+    } catch { /* storage no disponible */ }
     return new Date().toLocaleDateString('en-CA');
   });
   // Persistir la fecha elegida: al refrescar se mantiene el contexto de trabajo.
   useEffect(() => {
-    try { localStorage.setItem('nfl_date', date); } catch (e) { /* noop */ }
+    try { localStorage.setItem('nfl_date', date); } catch { /* noop */ }
   }, [date]);
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -152,7 +146,14 @@ export default function PropuestasNFL() {
       const r = await fetch('api.php?action=nfl_compare&date=' + encodeURIComponent(d));
       const nflResp = await r.json();
       if (nflResp.status !== 'success') throw new Error(nflResp.message || 'respuesta inválida');
-      setGames(nflResp.games || []);
+      const list = nflResp.games || [];
+      const errs = nflResp.errors || {};
+      const hasErr = !!(errs.espn || errs.nfl);
+      if (list.length > 0) { setGames(list); setError(''); }
+      else if (hasErr) {
+        // Respuesta degradada: no borrar lo ya cargado, avisar en vez de «quitar» resultados.
+        setError('No se pudieron consultar todas las fuentes (' + (errs.espn || errs.nfl) + '); se muestra lo último cargado.');
+      } else { setGames([]); setError(''); }
     } catch (e) {
       setError(String(e.message || e));
     } finally {
@@ -160,7 +161,9 @@ export default function PropuestasNFL() {
     }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  // Carga inicial: setState dentro del efecto es intencional (fetch de la fecha persistida).
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   return (
     <div style={S.wrap}>

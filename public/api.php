@@ -1924,6 +1924,16 @@ function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
 if ($action === 'nfl_compare') {
     $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['date'] ?? '')) ? $_GET['date'] : date('Y-m-d');
     $ymd = str_replace('-', '', $date);
+    // Single-flight por fecha: si otra petición está consultando esta fecha,
+    // esperar a que llene la caché en vez de re-batear las fuentes (evita que
+    // navegadores concurrentes reciban respuestas parciales y «quiten» resultados).
+    $lock = sys_get_temp_dir() . '/calcparley_lock_nfl_' . $ymd . '.lock';
+    $isLeader = false;
+    $fh = @fopen($lock, 'x');
+    if ($fh) { fwrite($fh, (string) getmypid()); fclose($fh); $isLeader = true; }
+    elseif (file_exists($lock) && (time() - filemtime($lock)) < 90) {
+        for ($w = 0; $w < 45 && file_exists($lock) && (time() - filemtime($lock)) < 90; $w++) usleep(250000);
+    }
     $out = [];
 
     // --- ESPN (directo o relay jina si el CDN bloquea la IP del VPS) ---
@@ -2086,7 +2096,13 @@ if ($action === 'nfl_compare') {
         ];
     }
 
-    echo json_encode(['status' => 'success', 'date' => $date, 'games' => $out]);
+    $srcErr = ['espn' => $sbErr, 'nfl' => null];
+    foreach ($out as $g) {
+        if ($srcErr['espn'] === null && !empty($g['espn']['error'])) $srcErr['espn'] = $g['espn']['error'];
+        if ($srcErr['nfl'] === null && !empty($g['nfl']['error'])) $srcErr['nfl'] = $g['nfl']['error'];
+    }
+    if ($isLeader) @unlink($lock);
+    echo json_encode(['status' => 'success', 'date' => $date, 'games' => $out, 'errors' => $srcErr]);
     exit;
 }
 
