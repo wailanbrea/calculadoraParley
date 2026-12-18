@@ -112,8 +112,19 @@ function mergeMissingDefaultTercioRules(configData) {
   return configData;
 }
 
+// Páginas válidas para persistir en la URL (hash) y mantener la vista al refrescar.
+const VALID_PAGES = ['dashboard', 'parley', 'tickets', 'bases_alcanzadas', 'basket', 'soccer', 'comparator', 'settings', 'secuencia_cierre', 'propuestas_nfl'];
+
 export default function App() {
-  const [activePage, setActivePage] = useState('dashboard');
+  const [activePage, setActivePage] = useState(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
+    return VALID_PAGES.includes(h) ? h : 'dashboard';
+  });
+  // Mantener la vista en la URL: al refrescar (F5) se vuelve a la misma página.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash.replace('#', '') !== activePage) window.location.hash = activePage;
+  }, [activePage]);
   const [config, setConfig] = useState(null);
   const [dashboardGames, setDashboardGames] = useState([]);
   const [dashboardExpandedGames, setDashboardExpandedGames] = useState({});

@@ -129,7 +129,17 @@ function GameCard({ g }) {
 }
 
 export default function PropuestasNFL() {
-  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [date, setDate] = useState(() => {
+    try {
+      const s = localStorage.getItem('nfl_date');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return s;
+    } catch (e) { /* storage no disponible */ }
+    return new Date().toLocaleDateString('en-CA');
+  });
+  // Persistir la fecha elegida: al refrescar se mantiene el contexto de trabajo.
+  useEffect(() => {
+    try { localStorage.setItem('nfl_date', date); } catch (e) { /* noop */ }
+  }, [date]);
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
