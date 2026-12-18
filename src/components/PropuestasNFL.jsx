@@ -74,6 +74,7 @@ function GameCard({ g }) {
     ['Safety ' + g.home, em?.teams[g.home]?.safety, nm?.teams[g.home]?.safety, match?.safetyHome],
     ['Min. 1era anotación', fmtSiNo8(em?.firstElapsed), fmtSiNo8(nm?.firstElapsed), match?.firstElapsed],
     ['1era anotación es TD', fmtBool(em?.firstIsTD), fmtBool(nm?.firstIsTD), match?.firstIsTD],
+    ['1er equipo en anotar', em?.firstTeam ?? null, nm?.firstTeam ?? null, match?.firstTeam],
     ['Último equipo en anotar', em?.lastTeam ?? null, nm?.lastTeam ?? null, match?.lastTeam]
   ];
   return (
@@ -96,6 +97,7 @@ function GameCard({ g }) {
       <div style={S.grid2}>
         <div style={S.teamBox}>
           <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{fmtSiNo8(main?.firstElapsed)}</span></div>
+          <div style={S.row}><span style={S.label}>Primer equipo en anotar</span><span style={S.val}>{fmt(main?.firstTeam)}</span></div>
           <div style={S.row}><span style={S.label}>Último equipo en anotar</span><span style={S.val}>{fmt(main?.lastTeam)}</span></div>
           <div style={S.row}><span style={S.label}>1era anotación es touchdown</span><span style={S.val}>{fmtBool(main?.firstIsTD)}</span></div>
         </div>

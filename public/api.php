@@ -1676,7 +1676,7 @@ function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
     $blank = ['td' => 0, 'fg' => 0, 'safety' => 0, 'pick6' => 0, 'scoop' => 0];
     $teams = [$awayAbbr => $blank, $homeAbbr => $blank];
     $pa = 0; $ph = 0;
-    $first = null; $lastSide = null;
+    $first = null; $firstSide = null; $lastSide = null;
     foreach ($rows as $r) {
         $dA = (int) $r['away'] - $pa;
         $dH = (int) $r['home'] - $ph;
@@ -1694,7 +1694,7 @@ function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
                 $teams[$side]['fg']++;
             }
         }
-        if ($first === null) $first = $r;
+        if ($first === null) { $first = $r; $firstSide = $side; }
         if ($side !== null) $lastSide = $side;
         $pa = (int) $r['away']; $ph = (int) $r['home'];
     }
@@ -1703,6 +1703,7 @@ function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
         'finalScore' => [$pa, $ph],
         'firstElapsed' => $first !== null ? nfl_elapsed_minutes($first['quarter'] ?? 1, $first['clock'] ?? '15:00') : null,
         'firstIsTD' => $first !== null ? str_contains(strtolower(((string) $first['type']) . ' ' . ((string) $first['desc'])), 'touchdown') : null,
+        'firstTeam' => $firstSide,
         'lastTeam' => $lastSide
     ];
 }
@@ -1931,6 +1932,7 @@ if ($action === 'nfl_compare') {
                 'safetyHome' => $eq($em['teams'][$home]['safety'], $nm['teams'][$home]['safety']),
                 'firstElapsed' => $eq($em['firstElapsed'], $nm['firstElapsed']),
                 'firstIsTD' => $eq($em['firstIsTD'], $nm['firstIsTD']),
+                'firstTeam' => $eq($em['firstTeam'], $nm['firstTeam']),
                 'lastTeam' => $eq($em['lastTeam'], $nm['lastTeam'])
             ];
         }
