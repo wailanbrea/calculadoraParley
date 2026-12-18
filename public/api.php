@@ -1695,18 +1695,46 @@ function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
     }
     return [
         'teams' => $teams,
+        'finalScore' => [$pa, $ph],
         'firstElapsed' => $first !== null ? nfl_elapsed_minutes($first['quarter'] ?? 1, $first['clock'] ?? '15:00') : null,
         'firstIsTD' => $first !== null ? str_contains(strtolower(((string) $first['type']) . ' ' . ((string) $first['desc'])), 'touchdown') : null,
         'lastTeam' => $lastSide
     ];
 }
 
+// Fetch cacheado para ESPN (su CDN exige User-Agent de navegador).
+function nfl_espn_fetch_cached($url, $key, $ttl = 90, &$error = null) {
+    $cacheFile = sys_get_temp_dir() . '/calcparley_nclespn_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $key) . '.json';
+    if (file_exists($cacheFile) && time() - filemtime($cacheFile) < $ttl) {
+        $c = json_decode((string) file_get_contents($cacheFile), true);
+        if ($c !== null) return $c;
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+        ]
+    ]);
+    $res = curl_exec($ch);
+    $err = curl_error($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($res === false) { $error = $err !== '' ? $err : 'curl fallo'; return null; }
+    if ($code < 200 || $code >= 300) { $error = 'HTTP ' . $code; return null; }
+    $decoded = json_decode($res, true);
+    if ($decoded === null) { $error = 'JSON invalido'; return null; }
+    @file_put_contents($cacheFile, json_encode($decoded), LOCK_EX);
+    return $decoded;
+}
+
 function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
-    $s = cmp_fetchJsonCached(
-        'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId,
-        'nfl_espn_sum_' . $eventId,
-        90
-    );
+    $s = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId, 'nfl_espn_sum_' . $eventId, 90, $error);
     if ($s === null) { $error = 'espn summary'; return null; }
     $rows = [];
     foreach (($s['drives']['previous'] ?? []) as $drive) {
@@ -1758,7 +1786,8 @@ if ($action === 'nfl_compare') {
     $out = [];
 
     // --- ESPN ---
-    $sb = cmp_fetchJsonCached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=' . $ymd, 'nfl_sb_' . $ymd, 60);
+    $sbErr = null;
+    $sb = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=' . $ymd, 'nfl_sb_' . $ymd, 60, $sbErr);
     $espnByPair = [];
     foreach (($sb['events'] ?? []) as $ev) {
         $comp = $ev['competitions'][0] ?? null;
@@ -1769,16 +1798,19 @@ if ($action === 'nfl_compare') {
             else $home = $c['team']['abbreviation'] ?? null;
         }
         if (!$away || !$home) continue;
+        if (cmp_eventLocalDate($ev['date'] ?? '') !== $date) continue;
         $err = null;
         $m = nfl_espn_metrics($ev['id'], $away, $home, $err);
+        $sc = ['away' => 0, 'home' => 0];
+        foreach ($comp['competitors'] ?? [] as $c) {
+            if (($c['homeAway'] ?? '') === 'away') $sc['away'] = (int) ($c['score'] ?? 0);
+            else $sc['home'] = (int) ($c['score'] ?? 0);
+        }
         $espnByPair[$away . '|' . $home] = [
             'metrics' => $m,
             'error' => $err,
             'status' => $ev['status']['type']['detail'] ?? ($ev['status']['type']['name'] ?? ''),
-            'score' => [
-                'away' => (int) ($comp['competitors'][0]['score'] ?? 0),
-                'home' => (int) ($comp['competitors'][1]['score'] ?? 0)
-            ],
+            'score' => $sc,
             'date' => $ev['date'] ?? ''
         ];
     }
@@ -1803,10 +1835,9 @@ if ($action === 'nfl_compare') {
                 'metrics' => $m,
                 'error' => $err,
                 'status' => is_array($g['status'] ?? null) ? ($g['status']['name'] ?? $g['status']['id'] ?? '') : (string) ($g['status'] ?? ''),
-                'score' => [
-                    'away' => (int) ($g['awayTeam']['score'] ?? 0),
-                    'home' => (int) ($g['homeTeam']['score'] ?? 0)
-                ],
+                'score' => $m !== null
+                    ? ['away' => (int) $m['finalScore'][0], 'home' => (int) $m['finalScore'][1]]
+                    : ['away' => (int) ($g['awayTeam']['score'] ?? 0), 'home' => (int) ($g['homeTeam']['score'] ?? 0)],
                 'date' => $g['date'] ?? ''
             ];
         }

@@ -51,7 +51,7 @@ function GameCard({ g }) {
   const nm = g.nfl?.metrics ?? null;
   const main = em ?? nm;
   const score = g.espn?.score ?? g.nfl?.score ?? null;
-  const status = g.espn?.status || g.nfl?.status || '';
+  const status = g.espn?.status || (score && (score.away + score.home) > 0 ? 'JUGADO' : 'SCHEDULED');
   const match = g.match;
   const rows = [
     ['Total TD ' + g.away, em?.teams[g.away]?.td, nm?.teams[g.away]?.td, match?.tdAway],
