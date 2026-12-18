@@ -57,6 +57,12 @@ function GameCard({ g }) {
   const match = g.match;
   const fmt = v => (v === null || v === undefined ? '—' : v);
   const fmtBool = v => (v === null || v === undefined ? '—' : (v ? 'SI' : 'NO'));
+  const fmtMin = v => {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    const m = Math.floor(v);
+    const s = Math.round((v - m) * 60);
+    return `${m}:${String(s).padStart(2, '0')} min`;
+  };
   const rows = [
     ['Total TD ' + g.away, em?.teams[g.away]?.td, nm?.teams[g.away]?.td, match?.tdAway],
     ['Total TD ' + g.home, em?.teams[g.home]?.td, nm?.teams[g.home]?.td, match?.tdHome],
@@ -64,7 +70,7 @@ function GameCard({ g }) {
     ['Total FG ' + g.home, em?.teams[g.home]?.fg, nm?.teams[g.home]?.fg, match?.fgHome],
     ['Safety ' + g.away, em?.teams[g.away]?.safety, nm?.teams[g.away]?.safety, match?.safetyAway],
     ['Safety ' + g.home, em?.teams[g.home]?.safety, nm?.teams[g.home]?.safety, match?.safetyHome],
-    ['Min. 1era anotación', em?.firstElapsed, nm?.firstElapsed, match?.firstElapsed],
+    ['Min. 1era anotación', fmtMin(em?.firstElapsed), fmtMin(nm?.firstElapsed), match?.firstElapsed],
     ['1era anotación es TD', fmtBool(em?.firstIsTD), fmtBool(nm?.firstIsTD), match?.firstIsTD],
     ['Último equipo en anotar', em?.lastTeam ?? null, nm?.lastTeam ?? null, match?.lastTeam]
   ];
@@ -87,7 +93,7 @@ function GameCard({ g }) {
       <div style={S.secTitle}>02 · Resultados generales</div>
       <div style={S.grid2}>
         <div style={S.teamBox}>
-          <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{fmt(main?.firstElapsed)}</span></div>
+          <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{fmtMin(main?.firstElapsed)}</span></div>
           <div style={S.row}><span style={S.label}>Último equipo en anotar</span><span style={S.val}>{fmt(main?.lastTeam)}</span></div>
           <div style={S.row}><span style={S.label}>1era anotación es touchdown</span><span style={S.val}>{fmtBool(main?.firstIsTD)}</span></div>
         </div>
