@@ -1550,6 +1550,306 @@ if ($action === 'clear_hce') {
     exit;
 }
 
+// =====================================================================
+// NFL: comparador de resultados ESPN vs NFL.com (menu Propuestas NFL)
+// Fuentes:
+//  - ESPN: site.api.espn.com (scoreboard + summary -> drives con plays
+//    scoringPlay). Sin autenticacion.
+//  - NFL.com: api.nfl.com. Token web publico (POST identity/v3/token,
+//    cacheado en temp) + experience/v1/games y
+//    experience/v2/gamedetails?includeDriveChart=true ->
+//    driveChart.scoringSummaries (scoreType, clock, scores por anotacion).
+// Metricas por equipo: Total Touchdowns (incluye defensivos: pick-six,
+// scoop & score / return de FG bloqueado), Total Field Goals y Safety
+// (2 puntos, NO cuenta como touchdown).
+// Generales: minutos transcurridos de la primera anotacion, ultimo equipo
+// en anotar y si la primera anotacion fue touchdown.
+// =====================================================================
+
+function nfl_http($url, $method = 'GET', $token = null, $body = null, &$error = null) {
+    $error = null;
+    if (!function_exists('curl_init')) { $error = 'curl no disponible'; return null; }
+    $headers = [
+        'Accept: application/json, text/plain, */*',
+        'Referer: https://www.nfl.com/',
+        'Origin: https://www.nfl.com',
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+    ];
+    if ($token !== null) $headers[] = 'Authorization: Bearer ' . $token;
+    if ($method === 'POST') {
+        $headers[] = 'Content-Type: application/json';
+        $body = json_encode($body);
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_HTTPHEADER => $headers
+    ]);
+    if ($method === 'POST') curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+    $res = curl_exec($ch);
+    $err = curl_error($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($res === false) { $error = $err !== '' ? $err : 'curl fallo'; return null; }
+    if ($code < 200 || $code >= 300) { $error = 'HTTP ' . $code; return null; }
+    $decoded = json_decode($res, true);
+    if ($decoded === null) { $error = 'JSON invalido'; return null; }
+    return $decoded;
+}
+
+function nfl_uuid() {
+    $b = random_bytes(16);
+    $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+    $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+}
+
+// Token del API web publico de NFL.com (las credenciales viajan en el JS
+// del sitio; no son secretos de usuario). Se cachea 1h en temp.
+function nfl_token(&$error = null) {
+    $cacheFile = sys_get_temp_dir() . '/calcparley_nfl_token.json';
+    if (file_exists($cacheFile)) {
+        $c = json_decode((string) file_get_contents($cacheFile), true);
+        if (is_array($c) && isset($c['token'], $c['exp']) && $c['exp'] - 120 > time()) return $c['token'];
+    }
+    $body = [
+        'clientKey' => '4cFUW6DmwJpzT9L7LrG3qRAcABG5s04g',
+        'clientSecret' => 'CZuvCL49d9OwfGsR',
+        'deviceId' => nfl_uuid(),
+        'deviceInfo' => base64_encode(json_encode(['model' => 'desktop', 'osName' => 'Windows', 'osVersion' => '10', 'version' => 'Chrome'])),
+        'networkType' => 'other'
+    ];
+    $r = nfl_http('https://api.nfl.com/identity/v3/token', 'POST', null, $body, $error);
+    if (!is_array($r) || empty($r['accessToken'])) {
+        if ($error === null) $error = 'token nfl.com no obtenido';
+        return null;
+    }
+    @file_put_contents($cacheFile, json_encode(['token' => $r['accessToken'], 'exp' => time() + 3600]), LOCK_EX);
+    return $r['accessToken'];
+}
+
+// Fetch cacheado con auth Bearer (cache en temp, fuera del repo).
+function nfl_fetch_cached($url, $key, $ttl = 120, &$error = null) {
+    $cacheFile = sys_get_temp_dir() . '/calcparley_nflcache_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $key) . '.json';
+    if (file_exists($cacheFile) && time() - filemtime($cacheFile) < $ttl) {
+        $c = json_decode((string) file_get_contents($cacheFile), true);
+        if ($c !== null) return $c;
+    }
+    $token = nfl_token($error);
+    if ($token === null) return null;
+    $r = nfl_http($url, 'GET', $token, null, $error);
+    if ($r === null && $error !== null && strpos($error, '401') !== false) {
+        $token = nfl_token($error);
+        $r = $token !== null ? nfl_http($url, 'GET', $token, null, $error) : null;
+    }
+    if ($r !== null) @file_put_contents($cacheFile, json_encode($r), LOCK_EX);
+    return $r;
+}
+
+// Reloj restante ("10:36") + cuarto -> minutos transcurridos desde kickoff.
+function nfl_elapsed_minutes($quarter, $clock) {
+    if (!preg_match('/^(\d+):(\d{2})$/', (string) $clock, $m)) return null;
+    $remain = ((int) $m[1]) + ((int) $m[2]) / 60;
+    $q = max(1, (int) $quarter);
+    return round(($q - 1) * 15 + (15 - $remain), 2);
+}
+
+function nfl_defensive_kind($text) {
+    $t = strtolower((string) $text);
+    if (str_contains($t, 'interception') || str_contains($t, 'pick-six') || str_contains($t, 'pick six')) return 'pick6';
+    if (str_contains($t, 'fumble') || str_contains($t, 'scoop') || str_contains($t, 'blocked field goal')) return 'scoop';
+    return null;
+}
+
+// Normaliza anotaciones ordenadas por secuencia. Atribucion por delta de
+// scores (fuente-agnostico) y clasificacion TD/FG/Safety + defensivos.
+function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
+    $blank = ['td' => 0, 'fg' => 0, 'safety' => 0, 'pick6' => 0, 'scoop' => 0];
+    $teams = [$awayAbbr => $blank, $homeAbbr => $blank];
+    $pa = 0; $ph = 0;
+    $first = null; $lastSide = null;
+    foreach ($rows as $r) {
+        $dA = (int) $r['away'] - $pa;
+        $dH = (int) $r['home'] - $ph;
+        $side = $dA > 0 ? $awayAbbr : ($dH > 0 ? $homeAbbr : null);
+        $txt = strtolower(((string) $r['type']) . ' ' . ((string) $r['desc']));
+        if ($side !== null) {
+            if (str_contains($txt, 'safety')) {
+                $teams[$side]['safety']++;
+            } elseif (str_contains($txt, 'touchdown')) {
+                $teams[$side]['td']++;
+                $kind = nfl_defensive_kind(((string) $r['desc']) . ' ' . ((string) $r['type']));
+                if ($kind === 'pick6') $teams[$side]['pick6']++;
+                elseif ($kind === 'scoop') $teams[$side]['scoop']++;
+            } elseif (str_contains($txt, 'field goal')) {
+                $teams[$side]['fg']++;
+            }
+        }
+        if ($first === null) $first = $r;
+        if ($side !== null) $lastSide = $side;
+        $pa = (int) $r['away']; $ph = (int) $r['home'];
+    }
+    return [
+        'teams' => $teams,
+        'firstElapsed' => $first !== null ? nfl_elapsed_minutes($first['quarter'] ?? 1, $first['clock'] ?? '15:00') : null,
+        'firstIsTD' => $first !== null ? str_contains(strtolower(((string) $first['type']) . ' ' . ((string) $first['desc'])), 'touchdown') : null,
+        'lastTeam' => $lastSide
+    ];
+}
+
+function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
+    $s = cmp_fetchJsonCached(
+        'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId,
+        'nfl_espn_sum_' . $eventId,
+        90
+    );
+    if ($s === null) { $error = 'espn summary'; return null; }
+    $rows = [];
+    foreach (($s['drives']['previous'] ?? []) as $drive) {
+        foreach (($drive['plays'] ?? []) as $p) {
+            if (empty($p['scoringPlay'])) continue;
+            $rows[] = [
+                'seq' => (int) ($p['sequenceNumber'] ?? 0),
+                'quarter' => $p['period']['number'] ?? 1,
+                'clock' => $p['clock']['displayValue'] ?? '15:00',
+                'away' => (int) ($p['awayScore'] ?? 0),
+                'home' => (int) ($p['homeScore'] ?? 0),
+                'type' => $p['type']['text'] ?? '',
+                'desc' => $p['text'] ?? ''
+            ];
+        }
+    }
+    usort($rows, fn($a, $b) => $a['seq'] <=> $b['seq']);
+    return nfl_normalize($rows, $awayAbbr, $homeAbbr);
+}
+
+function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
+    $d = nfl_fetch_cached(
+        'https://api.nfl.com/experience/v2/gamedetails/' . $gameId .
+        '?includeDriveChart=true&includeReplays=false&includeStandings=false&includeTaggedVideos=false',
+        'nfl_gd_' . $gameId,
+        120,
+        $error
+    );
+    if ($d === null) return null;
+    $rows = [];
+    foreach (($d['driveChart']['scoringSummaries'] ?? []) as $s) {
+        $rows[] = [
+            'seq' => (int) ($s['sequence'] ?? 0),
+            'quarter' => $s['quarter'] ?? 1,
+            'clock' => $s['clockTime'] ?? '15:00',
+            'away' => (int) ($s['awayScore'] ?? 0),
+            'home' => (int) ($s['homeScore'] ?? 0),
+            'type' => $s['scoreType'] ?? '',
+            'desc' => $s['playDescription'] ?? ''
+        ];
+    }
+    usort($rows, fn($a, $b) => $a['seq'] <=> $b['seq']);
+    return nfl_normalize($rows, $awayAbbr, $homeAbbr);
+}
+
+if ($action === 'nfl_compare') {
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['date'] ?? '')) ? $_GET['date'] : date('Y-m-d');
+    $ymd = str_replace('-', '', $date);
+    $out = [];
+
+    // --- ESPN ---
+    $sb = cmp_fetchJsonCached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=' . $ymd, 'nfl_sb_' . $ymd, 60);
+    $espnByPair = [];
+    foreach (($sb['events'] ?? []) as $ev) {
+        $comp = $ev['competitions'][0] ?? null;
+        if (!$comp) continue;
+        $away = $home = null;
+        foreach ($comp['competitors'] ?? [] as $c) {
+            if (($c['homeAway'] ?? '') === 'away') $away = $c['team']['abbreviation'] ?? null;
+            else $home = $c['team']['abbreviation'] ?? null;
+        }
+        if (!$away || !$home) continue;
+        $err = null;
+        $m = nfl_espn_metrics($ev['id'], $away, $home, $err);
+        $espnByPair[$away . '|' . $home] = [
+            'metrics' => $m,
+            'error' => $err,
+            'status' => $ev['status']['type']['detail'] ?? ($ev['status']['type']['name'] ?? ''),
+            'score' => [
+                'away' => (int) ($comp['competitors'][0]['score'] ?? 0),
+                'home' => (int) ($comp['competitors'][1]['score'] ?? 0)
+            ],
+            'date' => $ev['date'] ?? ''
+        ];
+    }
+
+    // --- NFL.com ---
+    // Las fechas de NFL.com son UTC (juego nocturno local = dia UTC +1),
+    // asi que se mapea por par de equipos con ventana de ±1 dia.
+    $weekResp = nfl_fetch_cached('https://api.nfl.com/football/v2/weeks/date/' . $date, 'nfl_week_' . $date, 300);
+    $week = $weekResp['week'] ?? null;
+    $nflByPair = [];
+    if ($week !== null) {
+        $gamesResp = nfl_fetch_cached('https://api.nfl.com/experience/v1/games?season=2026&seasonType=REG&week=' . $week, 'nfl_games_w' . $week, 300);
+        $utcWin = [$date, date('Y-m-d', strtotime($date . ' +1 day'))];
+        foreach (($gamesResp['games'] ?? []) as $g) {
+            if (!in_array((string) ($g['date'] ?? ''), $utcWin, true)) continue;
+            $away = $g['awayTeam']['abbreviation'] ?? null;
+            $home = $g['homeTeam']['abbreviation'] ?? null;
+            if (!$away || !$home) continue;
+            $err = null;
+            $m = nfl_com_metrics($g['id'], $away, $home, $err);
+            $nflByPair[$away . '|' . $home] = [
+                'metrics' => $m,
+                'error' => $err,
+                'status' => is_array($g['status'] ?? null) ? ($g['status']['name'] ?? $g['status']['id'] ?? '') : (string) ($g['status'] ?? ''),
+                'score' => [
+                    'away' => (int) ($g['awayTeam']['score'] ?? 0),
+                    'home' => (int) ($g['homeTeam']['score'] ?? 0)
+                ],
+                'date' => $g['date'] ?? ''
+            ];
+        }
+    }
+
+    // --- Merge + coincidencias ---
+    $pairs = array_unique(array_merge(array_keys($espnByPair), array_keys($nflByPair)));
+    sort($pairs);
+    foreach ($pairs as $pair) {
+        [$away, $home] = explode('|', $pair);
+        $e = $espnByPair[$pair] ?? null;
+        $n = $nflByPair[$pair] ?? null;
+        $em = $e['metrics'] ?? null;
+        $nm = $n['metrics'] ?? null;
+        $match = null;
+        if ($em !== null && $nm !== null) {
+            $eq = function ($a, $b) { return $a === $b; };
+            $match = [
+                'tdAway' => $eq($em['teams'][$away]['td'], $nm['teams'][$away]['td']),
+                'tdHome' => $eq($em['teams'][$home]['td'], $nm['teams'][$home]['td']),
+                'fgAway' => $eq($em['teams'][$away]['fg'], $nm['teams'][$away]['fg']),
+                'fgHome' => $eq($em['teams'][$home]['fg'], $nm['teams'][$home]['fg']),
+                'safetyAway' => $eq($em['teams'][$away]['safety'], $nm['teams'][$away]['safety']),
+                'safetyHome' => $eq($em['teams'][$home]['safety'], $nm['teams'][$home]['safety']),
+                'firstElapsed' => $eq($em['firstElapsed'], $nm['firstElapsed']),
+                'firstIsTD' => $eq($em['firstIsTD'], $nm['firstIsTD']),
+                'lastTeam' => $eq($em['lastTeam'], $nm['lastTeam'])
+            ];
+        }
+        $out[] = [
+            'pair' => $pair,
+            'away' => $away,
+            'home' => $home,
+            'espn' => $e,
+            'nfl' => $n,
+            'match' => $match
+        ];
+    }
+
+    echo json_encode(['status' => 'success', 'date' => $date, 'games' => $out]);
+    exit;
+}
+
 http_response_code(400);
 echo json_encode(["status" => "error", "message" => "Acción no válida"]);
 

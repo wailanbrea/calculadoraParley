@@ -1,47 +1,156 @@
-import React from 'react';
+import { useEffect, useState } from 'react';
 
-// Propuestas NFL — módulo nuevo. Placeholder inicial: la lógica de propuestas
-// (líneas, parleys y comparación entre casas) se agregará sobre esta base.
-// Colores tomados de las variables del tema claro de la app (index.css).
-const styles = {
-  page: { padding: '1.5rem', color: 'var(--text-main)' },
-  header: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' },
-  icon: { fontSize: '2rem' },
-  title: { margin: 0, fontSize: '1.4rem', color: 'var(--text-main)' },
-  subtitle: { margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.9rem' },
-  card: {
-    background: 'var(--bg-glass)',
-    border: '1px solid var(--border-glass)',
-    borderRadius: '12px',
-    boxShadow: 'var(--shadow-premium)',
-    padding: '1.5rem',
-    maxWidth: '720px'
-  },
-  cardTitle: { margin: 0, color: 'var(--text-main)', fontSize: '1.05rem' },
-  cardText: { color: 'var(--text-muted)', marginTop: '0.5rem', lineHeight: 1.5 }
+const S = {
+  wrap: { padding: 24, maxWidth: 1180, margin: '0 auto', color: 'var(--text-main)' },
+  h1: { fontSize: 26, fontWeight: 800, margin: '0 0 4px' },
+  sub: { color: 'var(--text-muted)', fontSize: 14, marginBottom: 18 },
+  bar: { display: 'flex', gap: 10, alignItems: 'center', marginBottom: 20, flexWrap: 'wrap' },
+  input: { padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-glass)', background: 'var(--bg-glass)', color: 'var(--text-main)', fontSize: 14 },
+  btn: { padding: '8px 16px', borderRadius: 10, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', fontWeight: 700, fontSize: 14, cursor: 'pointer' },
+  card: { background: 'var(--bg-glass)', border: '1px solid var(--border-glass)', borderRadius: 16, padding: 18, marginBottom: 16, boxShadow: 'var(--shadow-premium, 0 4px 16px rgba(0,0,0,.06))' },
+  cardHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 },
+  teams: { fontSize: 18, fontWeight: 800 },
+  score: { fontSize: 18, fontWeight: 800, color: 'var(--accent, #2563eb)' },
+  badge: (ok) => ({ padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: ok ? 'rgba(22,163,74,.12)' : 'rgba(220,38,38,.12)', color: ok ? '#15803d' : '#b91c1c' }),
+  secTitle: { fontSize: 13, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--text-muted)', margin: '14px 0 8px' },
+  grid2: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 },
+  teamBox: { border: '1px solid var(--border-glass)', borderRadius: 12, padding: 12, background: 'rgba(255,255,255,.35)' },
+  teamName: { fontWeight: 800, fontSize: 15, marginBottom: 8 },
+  row: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 0', fontSize: 14, borderTop: '1px dashed var(--border-glass)' },
+  label: { color: 'var(--text-muted)' },
+  val: { fontWeight: 700 },
+  chip: { display: 'inline-block', marginLeft: 6, padding: '1px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(37,99,235,.1)', color: '#1d4ed8' },
+  cmpRow: { display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 90px', gap: 8, alignItems: 'center', padding: '6px 0', fontSize: 14, borderTop: '1px dashed var(--border-glass)' },
+  cmpHead: { color: 'var(--text-muted)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.05em' },
+  err: { color: '#b91c1c', fontSize: 13 },
+  empty: { color: 'var(--text-muted)', fontSize: 14 }
 };
 
-export default function PropuestasNFL() {
+function TeamBox({ name, m }) {
   return (
-    <section style={styles.page}>
-      <header style={styles.header}>
-        <span style={styles.icon}>🏈</span>
-        <div>
-          <h2 style={styles.title}>Propuestas NFL</h2>
-          <p style={styles.subtitle}>
-            Propuestas y comparador de líneas de la NFL (American Football).
-          </p>
+    <div style={S.teamBox}>
+      <div style={S.teamName}>🏈 {name}</div>
+      <div style={S.row}><span style={S.label}>Total Touchdowns</span><span style={S.val}>{m ? m.td : '—'}</span></div>
+      {m && (m.pick6 > 0 || m.scoop > 0) && (
+        <div style={S.row}>
+          <span style={S.label}>Defensivos</span>
+          <span>
+            {m.pick6 > 0 && <span style={S.chip}>Pick-six ×{m.pick6}</span>}
+            {m.scoop > 0 && <span style={S.chip}>Scoop &amp; score ×{m.scoop}</span>}
+          </span>
         </div>
-      </header>
+      )}
+      <div style={S.row}><span style={S.label}>Total Field Goals</span><span style={S.val}>{m ? m.fg : '—'}</span></div>
+      <div style={S.row}><span style={S.label}>Safety (2 pts, no es TD)</span><span style={S.val}>{m ? m.safety : '—'}</span></div>
+    </div>
+  );
+}
 
-      <div style={styles.card}>
-        <h3 style={styles.cardTitle}>🚧 Módulo en construcción</h3>
-        <p style={styles.cardText}>
-          El menú ya está disponible. Aquí se construirán las propuestas NFL:
-          marcadores, líneas (spread/total), comparación entre casas e
-          integración con la calculadora de parleys.
-        </p>
+function GameCard({ g }) {
+  const em = g.espn?.metrics ?? null;
+  const nm = g.nfl?.metrics ?? null;
+  const main = em ?? nm;
+  const score = g.espn?.score ?? g.nfl?.score ?? null;
+  const status = g.espn?.status || g.nfl?.status || '';
+  const match = g.match;
+  const rows = [
+    ['Total TD ' + g.away, em?.teams[g.away]?.td, nm?.teams[g.away]?.td, match?.tdAway],
+    ['Total TD ' + g.home, em?.teams[g.home]?.td, nm?.teams[g.home]?.td, match?.tdHome],
+    ['Total FG ' + g.away, em?.teams[g.away]?.fg, nm?.teams[g.away]?.fg, match?.fgAway],
+    ['Total FG ' + g.home, em?.teams[g.home]?.fg, nm?.teams[g.home]?.fg, match?.fgHome],
+    ['Safety ' + g.away, em?.teams[g.away]?.safety, nm?.teams[g.away]?.safety, match?.safetyAway],
+    ['Safety ' + g.home, em?.teams[g.home]?.safety, nm?.teams[g.home]?.safety, match?.safetyHome],
+    ['Min. 1era anotación', em?.firstElapsed, nm?.firstElapsed, match?.firstElapsed],
+    ['1era anotación es TD', em?.firstIsTD === null || em?.firstIsTD === undefined ? null : (em?.firstIsTD ? 'SI' : 'NO'), nm?.firstIsTD === null || nm?.firstIsTD === undefined ? null : (nm?.firstIsTD ? 'SI' : 'NO'), match?.firstIsTD],
+    ['Último equipo en anotar', em?.lastTeam ?? null, nm?.lastTeam ?? null, match?.lastTeam]
+  ];
+  return (
+    <div style={S.card}>
+      <div style={S.cardHead}>
+        <div>
+          <span style={S.teams}>{g.away} @ {g.home}</span>{' '}
+          <span style={S.badge(true)}>{status || 'juego'}</span>
+        </div>
+        {score && <span style={S.score}>{score.away} – {score.home}</span>}
       </div>
-    </section>
+
+      <div style={S.secTitle}>01 · Resultados por equipo {em && nm ? '' : (g.espn ? '(ESPN)' : '(NFL.com)')}</div>
+      <div style={S.grid2}>
+        <TeamBox name={g.away} m={em?.teams[g.away] ?? nm?.teams[g.away]} />
+        <TeamBox name={g.home} m={em?.teams[g.home] ?? nm?.teams[g.home]} />
+      </div>
+
+      <div style={S.secTitle}>02 · Resultados generales</div>
+      <div style={S.grid2}>
+        <div style={S.teamBox}>
+          <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{main?.firstElapsed ?? '—'}</span></div>
+          <div style={S.row}><span style={S.label}>Último equipo en anotar</span><span style={S.val}>{main?.lastTeam ?? '—'}</span></div>
+          <div style={S.row}><span style={S.label}>1era anotación es touchdown</span><span style={S.val}>{main?.firstIsTD === null || main?.firstIsTD === undefined ? '—' : (main.firstIsTD ? 'SI' : 'NO')}</span></div>
+        </div>
+        <div style={S.teamBox}>
+          <div style={S.row}><span style={S.label}>Fuentes</span><span style={S.val}>{g.espn ? 'ESPN ✓' : 'ESPN ✗'} · {g.nfl ? 'NFL.com ✓' : 'NFL.com ✗'}</span></div>
+          {g.espn?.error && <div style={S.err}>ESPN: {g.espn.error}</div>}
+          {g.nfl?.error && <div style={S.err}>NFL.com: {g.nfl.error}</div>}
+        </div>
+      </div>
+
+      <div style={S.secTitle}>03 · Coincidencia ESPN vs NFL.com</div>
+      {!match ? (
+        <div style={S.empty}>Sin comparación: falta una de las dos fuentes para este juego.</div>
+      ) : (
+        <div>
+          <div style={{ ...S.cmpRow, ...S.cmpHead, borderTop: 'none' }}><span>Métrica</span><span>ESPN</span><span>NFL.com</span><span>¿Coincide?</span></div>
+          {rows.map(([label, a, b, ok]) => (
+            <div key={label} style={S.cmpRow}>
+              <span>{label}</span>
+              <span style={S.val}>{a === null || a === undefined ? '—' : a}</span>
+              <span style={S.val}>{b === null || b === undefined ? '—' : b}</span>
+              <span style={S.badge(!!ok)}>{ok ? '✓ Sí' : '✗ No'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PropuestasNFL() {
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const r = await fetch(`api.php?action=nfl_compare&date=${encodeURIComponent(date)}`);
+      const j = await r.json();
+      if (j.status !== 'success') throw new Error(j.message || 'respuesta inválida');
+      setData(j);
+    } catch (e) {
+      setError(String(e.message || e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+  const games = (data?.games ?? []).filter(g => g.espn || g.nfl);
+
+  return (
+    <div style={S.wrap}>
+      <h1 style={S.h1}>🏈 Propuestas NFL</h1>
+      <div style={S.sub}>Comparador de resultados entre ESPN y NFL.com: touchdowns totales (incluye pick-six y scoop &amp; score), field goals, safety, minutos de la primera anotación, último equipo en anotar y si la primera anotación fue touchdown.</div>
+      <div style={S.bar}>
+        <input type="date" value={date} onChange={e => setDate(e.target.value)} style={S.input} />
+        <button style={S.btn} onClick={load} disabled={loading}>{loading ? 'Consultando…' : 'Comparar'}</button>
+        {data && <span style={S.empty}>{games.length} juegos · {date}</span>}
+      </div>
+      {error && <div style={S.err}>{error}</div>}
+      {!loading && !error && games.length === 0 && <div style={S.empty}>Sin juegos NFL para esta fecha.</div>}
+      {games.map(g => <GameCard key={g.pair} g={g} />)}
+    </div>
   );
 }
