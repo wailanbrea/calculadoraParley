@@ -995,6 +995,11 @@ function cmp_dateShiftYmd($dateIso, $days) {
     return $dt->format('Ymd');
 }
 
+// Abreviaciones difieren entre fuentes (NFL.com WSH vs ESPN WAS); canonizamos.
+function cmp_abbr($a) {
+    return $a === 'WSH' ? 'WAS' : $a;
+}
+
 function cmp_eventLocalDate($dateTime) {
     if (!$dateTime) return '';
     try {
@@ -1813,9 +1818,22 @@ if ($action === 'nfl_compare') {
 
     // --- ESPN (directo o relay jina si el CDN bloquea la IP del VPS) ---
     $sbErr = null;
-    $sb = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=' . $ymd, 'nfl_sb_' . $ymd, 60, $sbErr);
+    $sbEvents = [];
+    $seenIds = [];
+    foreach ([-1, 0, 1] as $off) {
+        $d = (new DateTime($date))->modify(($off >= 0 ? '+' : '-') . abs($off) . ' days')->format('Ymd');
+        $e2 = null;
+        $sb = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=' . $d, 'nfl_sb_' . $d, 60, $e2);
+        if ($e2 !== null && $sbErr === null) $sbErr = $e2;
+        foreach (($sb['events'] ?? []) as $ev) {
+            $id = $ev['id'] ?? null;
+            if ($id === null || isset($seenIds[$id])) continue;
+            $seenIds[$id] = true;
+            $sbEvents[] = $ev;
+        }
+    }
     $espnByPair = [];
-    foreach (($sb['events'] ?? []) as $ev) {
+    foreach ($sbEvents as $ev) {
         $comp = $ev['competitions'][0] ?? null;
         if (!$comp) continue;
         $away = $home = null;
@@ -1825,6 +1843,7 @@ if ($action === 'nfl_compare') {
         }
         if (!$away || !$home) continue;
         if (cmp_eventLocalDate($ev['date'] ?? '') !== $date) continue;
+        $away = cmp_abbr($away); $home = cmp_abbr($home);
         $err = null;
         $m = nfl_espn_metrics($ev['id'], $away, $home, $err);
         $sc = ['away' => 0, 'home' => 0];
@@ -1832,7 +1851,7 @@ if ($action === 'nfl_compare') {
             if (($c['homeAway'] ?? '') === 'away') $sc['away'] = (int) ($c['score'] ?? 0);
             else $sc['home'] = (int) ($c['score'] ?? 0);
         }
-        $espnByPair[$away . '|' . $home] = [
+        $espnByPair[cmp_abbr($away) . '|' . cmp_abbr($home)] = [
             'metrics' => $m,
             'error' => $err,
             'status' => $ev['status']['type']['detail'] ?? ($ev['status']['type']['name'] ?? ''),
@@ -1841,9 +1860,9 @@ if ($action === 'nfl_compare') {
         ];
     }
 
-    // mapa par=>fecha local tomado de ESPN (timestamps UTC completos de la semana)
+    // mapa par=>fecha local tomado de ESPN (timestamps UTC completos, ventana ±1 dia)
     $espnLocalMap = [];
-    foreach (($sb['events'] ?? []) as $ev) {
+    foreach ($sbEvents as $ev) {
         $comp = $ev['competitions'][0] ?? null;
         if (!$comp) continue;
         $a = $h = null;
@@ -1851,7 +1870,7 @@ if ($action === 'nfl_compare') {
             if (($c['homeAway'] ?? '') === 'away') $a = $c['team']['abbreviation'] ?? null;
             else $h = $c['team']['abbreviation'] ?? null;
         }
-        if ($a && $h) $espnLocalMap[$a . '|' . $h] = cmp_eventLocalDate($ev['date'] ?? '');
+        if ($a && $h) $espnLocalMap[cmp_abbr($a) . '|' . cmp_abbr($h)] = cmp_eventLocalDate($ev['date'] ?? '');
     }
 
     // --- NFL.com (fechas UTC: ventana ±1 dia, match por par de equipos) ---
@@ -1876,9 +1895,10 @@ if ($action === 'nfl_compare') {
             $away = $g['awayTeam']['abbreviation'] ?? null;
             $home = $g['homeTeam']['abbreviation'] ?? null;
             if (!$away || !$home) continue;
+            $away = cmp_abbr($away); $home = cmp_abbr($home);
             $err = null;
             $m = nfl_com_metrics($g['id'], $away, $home, $err);
-            $nflByPair[$away . '|' . $home] = [
+            $nflByPair[cmp_abbr($away) . '|' . cmp_abbr($home)] = [
                 'metrics' => $m,
                 'error' => $err,
                 'status' => is_array($g['status'] ?? null) ? ($g['status']['name'] ?? $g['status']['id'] ?? '') : (string) ($g['status'] ?? ''),
