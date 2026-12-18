@@ -1820,6 +1820,14 @@ function nfl_multi_cached(array $jobs, int $conc = 4) {
                 $data = null; $err = null;
                 if ($code === 200 && $body !== '') {
                     $data = json_decode($body, true);
+                    if ($data === null) {
+                        // Relay jina devuelve markdown con el JSON embebido: extraer de '{' a '}'.
+                        $first = strpos($body, '{');
+                        $last = strrpos($body, '}');
+                        if ($first !== false && $last !== false && $last > $first) {
+                            $data = json_decode(substr($body, $first, $last - $first + 1), true);
+                        }
+                    }
                     if ($data === null) $err = 'decode';
                 } else {
                     $err = 'http ' . $code;
