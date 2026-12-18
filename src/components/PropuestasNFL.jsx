@@ -154,7 +154,7 @@ export default function PropuestasNFL() {
       <div style={S.sub}>Comparador de resultados entre ESPN y NFL.com: touchdowns totales (incluye pick-six y scoop &amp; score), field goals, safety, minutos de la primera anotación, último equipo en anotar y si la primera anotación fue touchdown.</div>
       <div style={S.bar}>
         <input type="date" value={date} onChange={e => { setDate(e.target.value); load(e.target.value); }} style={S.input} />
-        <button style={S.btn} onClick={load} disabled={loading}>{loading ? 'Consultando…' : 'Comparar'}</button>
+        <button style={S.btn} onClick={() => load()} disabled={loading}>{loading ? 'Consultando…' : 'Comparar'}</button>
         {games.length > 0 && <span style={S.empty}>{games.length} juegos · {date}</span>}
       </div>
       {error && <div style={S.err}>{error}</div>}
