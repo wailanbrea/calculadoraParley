@@ -9,6 +9,7 @@ import ScoreboardDeporte from './components/ScoreboardDeporte';
 import AlertasGlobales from './components/AlertasGlobales';
 import ScoreboardComparator from './components/ScoreboardComparator';
 import SecuenciaCierre from './components/SecuenciaCierre';
+import PropuestasNFL from './components/PropuestasNFL';
 
 const LIGAS_BASKET = [
   { id: 'basketball/nba', label: 'NBA' },
@@ -258,6 +259,10 @@ export default function App() {
 
         {activePage === 'secuencia_cierre' && (
           <SecuenciaCierre />
+        )}
+
+        {activePage === 'propuestas_nfl' && (
+          <PropuestasNFL />
         )}
         
         {activePage === 'bases_alcanzadas' && (

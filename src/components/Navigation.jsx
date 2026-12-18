@@ -103,6 +103,15 @@ export default function Navigation({ activePage, setActivePage }) {
               Secuencia de Cierre
             </button>
           </li>
+          <li className="nav-item">
+            <button
+              className={`nav-link ${activePage === 'propuestas_nfl' ? 'active' : ''}`}
+              onClick={() => setActivePage('propuestas_nfl')}
+            >
+              <span style={{ fontSize: '1.2rem', width: '24px', textAlign: 'center' }}>🏈</span>
+              Propuestas NFL
+            </button>
+          </li>
         </ul>
       </nav>
 
