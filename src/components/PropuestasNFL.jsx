@@ -26,6 +26,106 @@ const S = {
   empty: { color: 'var(--text-muted)', fontSize: 14 }
 };
 
+// ---- normalizacion de anotaciones (espejo del backend PHP) ----
+function defKind(text) {
+  const t = String(text).toLowerCase();
+  if (t.includes('interception') || t.includes('pick-six') || t.includes('pick six')) return 'pick6';
+  if (t.includes('fumble') || t.includes('scoop') || t.includes('blocked field goal')) return 'scoop';
+  return null;
+}
+function elapsedMin(quarter, clock) {
+  const m = /^(\d+):(\d{2})$/.exec(String(clock));
+  if (!m) return null;
+  const remain = Number(m[1]) + Number(m[2]) / 60;
+  const q = Math.max(1, Number(quarter) || 1);
+  return Math.round(((q - 1) * 15 + (15 - remain)) * 100) / 100;
+}
+function normalize(rows, away, home) {
+  const mk = () => ({ td: 0, fg: 0, safety: 0, pick6: 0, scoop: 0 });
+  const teams = { [away]: mk(), [home]: mk() };
+  let pa = 0, ph = 0, first = null, lastSide = null;
+  for (const r of rows) {
+    const dA = r.away - pa, dH = r.home - ph;
+    const side = dA > 0 ? away : (dH > 0 ? home : null);
+    const txt = (r.type + ' ' + r.desc).toLowerCase();
+    if (side) {
+      if (txt.includes('safety')) teams[side].safety++;
+      else if (txt.includes('touchdown')) {
+        teams[side].td++;
+        const k = defKind(r.desc + ' ' + r.type);
+        if (k === 'pick6') teams[side].pick6++;
+        else if (k === 'scoop') teams[side].scoop++;
+      } else if (txt.includes('field goal')) teams[side].fg++;
+    }
+    if (!first) first = r;
+    if (side) lastSide = side;
+    pa = r.away; ph = r.home;
+  }
+  return {
+    teams,
+    finalScore: [pa, ph],
+    firstElapsed: first ? elapsedMin(first.quarter, first.clock) : null,
+    firstIsTD: first ? (first.type + ' ' + first.desc).toLowerCase().includes('touchdown') : null,
+    lastTeam: lastSide
+  };
+}
+
+async function espnForDate(date) {
+  const ymd = date.replace(/-/g, '');
+  const sb = await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=${ymd}`).then(r => r.json());
+  const byPair = {};
+  for (const ev of sb.events || []) {
+    const comp = (ev.competitions || [])[0];
+    if (!comp) continue;
+    let away = null, home = null, score = { away: 0, home: 0 };
+    for (const c of comp.competitors || []) {
+      if (c.homeAway === 'away') { away = c.team?.abbreviation; score.away = Number(c.score || 0); }
+      else { home = c.team?.abbreviation; score.home = Number(c.score || 0); }
+    }
+    if (!away || !home) continue;
+    const localDate = ev.date ? new Date(ev.date).toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' }) : '';
+    if (localDate !== date) continue;
+    let metrics = null, error = null;
+    try {
+      const s = await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=${ev.id}`).then(r => r.json());
+      const rows = [];
+      for (const drive of s.drives?.previous || [])
+        for (const p of drive.plays || []) {
+          if (!p.scoringPlay) continue;
+          rows.push({
+            seq: p.sequenceNumber || 0,
+            quarter: p.period?.number || 1,
+            clock: p.clock?.displayValue || '15:00',
+            away: p.awayScore || 0,
+            home: p.homeScore || 0,
+            type: p.type?.text || '',
+            desc: p.text || ''
+          });
+        }
+      rows.sort((a, b) => a.seq - b.seq);
+      metrics = normalize(rows, away, home);
+    } catch (e) { error = String(e.message || e); }
+    byPair[`${away}|${home}`] = { metrics, error, status: ev.status?.type?.detail || ev.status?.type?.name || '', score };
+  }
+  return byPair;
+}
+
+function buildMatch(em, nm, away, home) {
+  if (!em || !nm) return null;
+  const eq = (a, b) => a === b;
+  return {
+    tdAway: eq(em.teams[away].td, nm.teams[away].td),
+    tdHome: eq(em.teams[home].td, nm.teams[home].td),
+    fgAway: eq(em.teams[away].fg, nm.teams[away].fg),
+    fgHome: eq(em.teams[home].fg, nm.teams[home].fg),
+    safetyAway: eq(em.teams[away].safety, nm.teams[away].safety),
+    safetyHome: eq(em.teams[home].safety, nm.teams[home].safety),
+    firstElapsed: eq(em.firstElapsed, nm.firstElapsed),
+    firstIsTD: eq(em.firstIsTD, nm.firstIsTD),
+    lastTeam: eq(em.lastTeam, nm.lastTeam)
+  };
+}
+
 function TeamBox({ name, m }) {
   return (
     <div style={S.teamBox}>
@@ -52,7 +152,9 @@ function GameCard({ g }) {
   const main = em ?? nm;
   const score = g.espn?.score ?? g.nfl?.score ?? null;
   const status = g.espn?.status || (score && (score.away + score.home) > 0 ? 'JUGADO' : 'SCHEDULED');
-  const match = g.match;
+  const match = buildMatch(em, nm, g.away, g.home);
+  const fmt = v => (v === null || v === undefined ? '—' : v);
+  const fmtBool = v => (v === null || v === undefined ? '—' : (v ? 'SI' : 'NO'));
   const rows = [
     ['Total TD ' + g.away, em?.teams[g.away]?.td, nm?.teams[g.away]?.td, match?.tdAway],
     ['Total TD ' + g.home, em?.teams[g.home]?.td, nm?.teams[g.home]?.td, match?.tdHome],
@@ -61,7 +163,7 @@ function GameCard({ g }) {
     ['Safety ' + g.away, em?.teams[g.away]?.safety, nm?.teams[g.away]?.safety, match?.safetyAway],
     ['Safety ' + g.home, em?.teams[g.home]?.safety, nm?.teams[g.home]?.safety, match?.safetyHome],
     ['Min. 1era anotación', em?.firstElapsed, nm?.firstElapsed, match?.firstElapsed],
-    ['1era anotación es TD', em?.firstIsTD === null || em?.firstIsTD === undefined ? null : (em?.firstIsTD ? 'SI' : 'NO'), nm?.firstIsTD === null || nm?.firstIsTD === undefined ? null : (nm?.firstIsTD ? 'SI' : 'NO'), match?.firstIsTD],
+    ['1era anotación es TD', fmtBool(em?.firstIsTD), fmtBool(nm?.firstIsTD), match?.firstIsTD],
     ['Último equipo en anotar', em?.lastTeam ?? null, nm?.lastTeam ?? null, match?.lastTeam]
   ];
   return (
@@ -83,9 +185,9 @@ function GameCard({ g }) {
       <div style={S.secTitle}>02 · Resultados generales</div>
       <div style={S.grid2}>
         <div style={S.teamBox}>
-          <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{main?.firstElapsed ?? '—'}</span></div>
-          <div style={S.row}><span style={S.label}>Último equipo en anotar</span><span style={S.val}>{main?.lastTeam ?? '—'}</span></div>
-          <div style={S.row}><span style={S.label}>1era anotación es touchdown</span><span style={S.val}>{main?.firstIsTD === null || main?.firstIsTD === undefined ? '—' : (main.firstIsTD ? 'SI' : 'NO')}</span></div>
+          <div style={S.row}><span style={S.label}>Minutos primera anotación</span><span style={S.val}>{fmt(main?.firstElapsed)}</span></div>
+          <div style={S.row}><span style={S.label}>Último equipo en anotar</span><span style={S.val}>{fmt(main?.lastTeam)}</span></div>
+          <div style={S.row}><span style={S.label}>1era anotación es touchdown</span><span style={S.val}>{fmtBool(main?.firstIsTD)}</span></div>
         </div>
         <div style={S.teamBox}>
           <div style={S.row}><span style={S.label}>Fuentes</span><span style={S.val}>{g.espn ? 'ESPN ✓' : 'ESPN ✗'} · {g.nfl ? 'NFL.com ✓' : 'NFL.com ✗'}</span></div>
@@ -103,8 +205,8 @@ function GameCard({ g }) {
           {rows.map(([label, a, b, ok]) => (
             <div key={label} style={S.cmpRow}>
               <span>{label}</span>
-              <span style={S.val}>{a === null || a === undefined ? '—' : a}</span>
-              <span style={S.val}>{b === null || b === undefined ? '—' : b}</span>
+              <span style={S.val}>{fmt(a)}</span>
+              <span style={S.val}>{fmt(b)}</span>
               <span style={S.badge(!!ok)}>{ok ? '✓ Sí' : '✗ No'}</span>
             </div>
           ))}
@@ -115,8 +217,8 @@ function GameCard({ g }) {
 }
 
 export default function PropuestasNFL() {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [data, setData] = useState(null);
+  const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -124,10 +226,20 @@ export default function PropuestasNFL() {
     setLoading(true);
     setError('');
     try {
-      const r = await fetch(`api.php?action=nfl_compare&date=${encodeURIComponent(date)}`);
-      const j = await r.json();
-      if (j.status !== 'success') throw new Error(j.message || 'respuesta inválida');
-      setData(j);
+      const [nflResp, espnByPair] = await Promise.all([
+        fetch(`api.php?action=nfl_compare&date=${encodeURIComponent(date)}`).then(r => r.json()),
+        espnForDate(date).catch(e => { throw e; })
+      ]);
+      if (nflResp.status !== 'success') throw new Error(nflResp.message || 'respuesta inválida');
+      const pairs = new Set([...nflResp.games.map(g => g.pair), ...Object.keys(espnByPair)]);
+      const merged = [...pairs].map(pair => {
+        const [away, home] = pair.split('|');
+        const nflG = nflResp.games.find(g => g.pair === pair) || null;
+        const espn = espnByPair[pair] || null;
+        return { pair, away, home, nfl: nflG?.nfl ?? null, espn };
+      });
+      merged.sort((a, b) => a.pair.localeCompare(b.pair));
+      setGames(merged);
     } catch (e) {
       setError(String(e.message || e));
     } finally {
@@ -137,8 +249,6 @@ export default function PropuestasNFL() {
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
 
-  const games = (data?.games ?? []).filter(g => g.espn || g.nfl);
-
   return (
     <div style={S.wrap}>
       <h1 style={S.h1}>🏈 Propuestas NFL</h1>
@@ -146,7 +256,7 @@ export default function PropuestasNFL() {
       <div style={S.bar}>
         <input type="date" value={date} onChange={e => setDate(e.target.value)} style={S.input} />
         <button style={S.btn} onClick={load} disabled={loading}>{loading ? 'Consultando…' : 'Comparar'}</button>
-        {data && <span style={S.empty}>{games.length} juegos · {date}</span>}
+        {games.length > 0 && <span style={S.empty}>{games.length} juegos · {date}</span>}
       </div>
       {error && <div style={S.err}>{error}</div>}
       {!loading && !error && games.length === 0 && <div style={S.empty}>Sin juegos NFL para esta fecha.</div>}
