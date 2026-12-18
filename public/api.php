@@ -1841,6 +1841,19 @@ if ($action === 'nfl_compare') {
         ];
     }
 
+    // mapa par=>fecha local tomado de ESPN (timestamps UTC completos de la semana)
+    $espnLocalMap = [];
+    foreach (($sb['events'] ?? []) as $ev) {
+        $comp = $ev['competitions'][0] ?? null;
+        if (!$comp) continue;
+        $a = $h = null;
+        foreach ($comp['competitors'] ?? [] as $c) {
+            if (($c['homeAway'] ?? '') === 'away') $a = $c['team']['abbreviation'] ?? null;
+            else $h = $c['team']['abbreviation'] ?? null;
+        }
+        if ($a && $h) $espnLocalMap[$a . '|' . $h] = cmp_eventLocalDate($ev['date'] ?? '');
+    }
+
     // --- NFL.com (fechas UTC: ventana ±1 dia, match por par de equipos) ---
     $weekResp = nfl_fetch_cached('https://api.nfl.com/football/v2/weeks/date/' . $date, 'nfl_week_' . $date, 300);
     $week = $weekResp['week'] ?? null;
@@ -1848,14 +1861,12 @@ if ($action === 'nfl_compare') {
     if ($week !== null) {
         $gamesResp = nfl_fetch_cached('https://api.nfl.com/experience/v1/games?season=2026&seasonType=REG&week=' . $week, 'nfl_games_w' . $week, 300);
         foreach (($gamesResp['games'] ?? []) as $g) {
-            // fecha local (Santo Domingo): con hora => UTC a convertir;
-            // solo fecha y ya jugado => fecha UTC de inicio a convertir;
-            // solo fecha y programado => fecha local del calendario tal cual
             $gdate = (string) ($g['date'] ?? '');
-            $gscore = (int) ($g['awayTeam']['score'] ?? 0) + (int) ($g['homeTeam']['score'] ?? 0);
-            if (strpos($gdate, 'T') !== false || (substr($gdate, 0, 10) !== '' && $gscore > 0)) {
-                $norm = strpos($gdate, 'T') !== false ? $gdate : $gdate . 'T00:00:00Z';
-                $gdt = new DateTime($norm);
+            $pairKey = ($g['awayTeam']['abbreviation'] ?? '') . '|' . ($g['homeTeam']['abbreviation'] ?? '');
+            if (isset($espnLocalMap[$pairKey])) {
+                $localDate = $espnLocalMap[$pairKey]; // autoridad: timestamp UTC de ESPN
+            } elseif (strpos($gdate, 'T') !== false) {
+                $gdt = new DateTime($gdate);
                 $gdt->setTimezone(new DateTimeZone('America/Santo_Domingo'));
                 $localDate = $gdt->format('Y-m-d');
             } else {
