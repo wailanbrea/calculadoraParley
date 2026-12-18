@@ -1765,9 +1765,84 @@ function nfl_espn_fetch_cached($url, $key, $ttl = 90, &$error = null) {
     return $decoded;
 }
 
-function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
-    $s = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId, 'nfl_espn_sum_' . $eventId, 90, $error);
-    if ($s === null) { $error = 'espn summary'; return null; }
+// Fetch en paralelo (curl_multi) con caché por archivo y fallback a relay jina.
+// $jobs: lista de ['url'=>, 'cache'=>ruta, 'ttl'=>int]; devuelve index => ['data'=>decoded|null,'error'=>?string].
+function nfl_multi_cached(array $jobs) {
+    $tErr = null;
+    $out = [];
+    $miss = [];
+    foreach ($jobs as $i => $j) {
+        if (!empty($j['cache']) && file_exists($j['cache']) && time() - filemtime($j['cache']) < ($j['ttl'] ?? 60)) {
+            $c = json_decode((string) file_get_contents($j['cache']), true);
+            if ($c !== null) { $out[$i] = ['data' => $c, 'error' => null]; continue; }
+        }
+        $miss[$i] = $j;
+    }
+    $round = function (array $list, bool $viaJina) {
+        $res = [];
+        if (!$list) return $res;
+        $mh = curl_multi_init();
+        $handles = [];
+        foreach ($list as $i => $j) {
+            $ch = curl_init($viaJina ? 'https://r.jina.ai/' . $j['url'] : $j['url']);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_ENCODING => '',
+                CURLOPT_CONNECTTIMEOUT => 6,
+                CURLOPT_TIMEOUT => 25,
+                CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                CURLOPT_HTTPHEADER => [
+                    'Accept: application/json',
+                    'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                    'Referer: https://www.nfl.com/',
+                    'Authorization: Bearer ' . (nfl_token($tErr) ?? '')
+                ]
+            ]);
+            $handles[$i] = $ch;
+            curl_multi_add_handle($mh, $ch);
+        }
+        $active = null;
+        do { curl_multi_exec($mh, $active); if ($active > 0) usleep(20000); } while ($active > 0);
+        foreach ($handles as $i => $ch) {
+            $body = curl_multi_getcontent($ch);
+            $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+            $data = null; $err = null;
+            if ($code === 200 && $body !== '') {
+                $data = json_decode($body, true);
+                if ($data === null) $err = 'decode';
+            } else {
+                $err = 'http ' . $code;
+            }
+            if ($data !== null && !empty($list[$i]['cache'])) {
+                @file_put_contents($list[$i]['cache'], json_encode($data), LOCK_EX);
+            }
+            $res[$i] = ['data' => $data, 'error' => $err];
+        }
+        curl_multi_close($mh);
+        return $res;
+    };
+    $r1 = $round($miss, false);
+    $retry = [];
+    foreach ($miss as $i => $j) {
+        if ($r1[$i]['data'] !== null) $out[$i] = $r1[$i];
+        else $retry[$i] = $j;
+    }
+    if ($retry) {
+        $r2 = $round($retry, true);
+        foreach ($retry as $i => $j) {
+            $out[$i] = $r2[$i]['data'] !== null
+                ? $r2[$i]
+                : ['data' => null, 'error' => $r2[$i]['error'] ?? 'jina fail'];
+        }
+    }
+    ksort($out);
+    return $out;
+}
+
+function nfl_espn_parse($s, $awayAbbr, $homeAbbr) {
     $rows = [];
     foreach (($s['drives']['previous'] ?? []) as $drive) {
         foreach (($drive['plays'] ?? []) as $p) {
@@ -1787,15 +1862,7 @@ function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
     return nfl_normalize($rows, $awayAbbr, $homeAbbr);
 }
 
-function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
-    $d = nfl_fetch_cached(
-        'https://api.nfl.com/experience/v2/gamedetails/' . $gameId .
-        '?includeDriveChart=true&includeReplays=false&includeStandings=false&includeTaggedVideos=false',
-        'nfl_gd_' . $gameId,
-        120,
-        $error
-    );
-    if ($d === null) return null;
+function nfl_com_parse($d, $awayAbbr, $homeAbbr) {
     $rows = [];
     foreach (($d['driveChart']['scoringSummaries'] ?? []) as $s) {
         $rows[] = [
@@ -1812,6 +1879,24 @@ function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
     return nfl_normalize($rows, $awayAbbr, $homeAbbr);
 }
 
+function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
+    $s = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId, 'nfl_espn_sum_' . $eventId, 90, $error);
+    if ($s === null) { $error = 'espn summary'; return null; }
+    return nfl_espn_parse($s, $awayAbbr, $homeAbbr);
+}
+
+function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
+    $d = nfl_fetch_cached(
+        'https://api.nfl.com/experience/v2/gamedetails/' . $gameId .
+        '?includeDriveChart=true&includeReplays=false&includeStandings=false&includeTaggedVideos=false',
+        'nfl_gd_' . $gameId,
+        120,
+        $error
+    );
+    if ($d === null) return null;
+    return nfl_com_parse($d, $awayAbbr, $homeAbbr);
+}
+
 if ($action === 'nfl_compare') {
     $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['date'] ?? '')) ? $_GET['date'] : date('Y-m-d');
     $ymd = str_replace('-', '', $date);
@@ -1821,12 +1906,18 @@ if ($action === 'nfl_compare') {
     $sbErr = null;
     $sbEvents = [];
     $seenIds = [];
+    $sbJobs = [];
     foreach ([-1, 0, 1] as $off) {
         $d = (new DateTime($date))->modify(($off >= 0 ? '+' : '-') . abs($off) . ' days')->format('Ymd');
-        $e2 = null;
-        $sb = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=' . $d, 'nfl_sb_' . $d, 60, $e2);
-        if ($e2 !== null && $sbErr === null) $sbErr = $e2;
-        foreach (($sb['events'] ?? []) as $ev) {
+        $sbJobs[] = [
+            'url' => 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=' . $d,
+            'cache' => sys_get_temp_dir() . '/calcparley_nclespn_nfl_sb_' . $d . '.json',
+            'ttl' => 60
+        ];
+    }
+    foreach (nfl_multi_cached($sbJobs) as $r) {
+        if ($r['data'] === null) { if ($sbErr === null) $sbErr = $r['error']; continue; }
+        foreach (($r['data']['events'] ?? []) as $ev) {
             $id = $ev['id'] ?? null;
             if ($id === null || isset($seenIds[$id])) continue;
             $seenIds[$id] = true;
@@ -1834,6 +1925,8 @@ if ($action === 'nfl_compare') {
         }
     }
     $espnByPair = [];
+    $sumJobs = [];
+    $sumMap = [];
     foreach ($sbEvents as $ev) {
         $comp = $ev['competitions'][0] ?? null;
         if (!$comp) continue;
@@ -1845,14 +1938,24 @@ if ($action === 'nfl_compare') {
         if (!$away || !$home) continue;
         if (cmp_eventLocalDate($ev['date'] ?? '') !== $date) continue;
         $away = cmp_abbr($away); $home = cmp_abbr($home);
-        $err = null;
-        $m = nfl_espn_metrics($ev['id'], $away, $home, $err);
+        $sumMap[count($sumJobs)] = [$ev, $away, $home, $comp];
+        $sumJobs[] = [
+            'url' => 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $ev['id'],
+            'cache' => sys_get_temp_dir() . '/calcparley_nclespn_nfl_espn_sum_' . $ev['id'] . '.json',
+            'ttl' => 90
+        ];
+    }
+    $sumRes = nfl_multi_cached($sumJobs);
+    foreach ($sumMap as $i => [$ev, $away, $home, $comp]) {
+        $r = $sumRes[$i] ?? ['data' => null, 'error' => 'missing'];
+        $m = $r['data'] !== null ? nfl_espn_parse($r['data'], $away, $home) : null;
+        $err = $r['data'] !== null ? null : ($r['error'] ?? 'espn summary');
         $sc = ['away' => 0, 'home' => 0];
         foreach ($comp['competitors'] ?? [] as $c) {
             if (($c['homeAway'] ?? '') === 'away') $sc['away'] = (int) ($c['score'] ?? 0);
             else $sc['home'] = (int) ($c['score'] ?? 0);
         }
-        $espnByPair[cmp_abbr($away) . '|' . cmp_abbr($home)] = [
+        $espnByPair[$away . '|' . $home] = [
             'metrics' => $m,
             'error' => $err,
             'status' => $ev['status']['type']['detail'] ?? ($ev['status']['type']['name'] ?? ''),
@@ -1880,6 +1983,8 @@ if ($action === 'nfl_compare') {
     $nflByPair = [];
     if ($week !== null) {
         $gamesResp = nfl_fetch_cached('https://api.nfl.com/experience/v1/games?season=2026&seasonType=REG&week=' . $week, 'nfl_games_w' . $week, 300);
+        $gdJobs = [];
+        $gdMap = [];
         foreach (($gamesResp['games'] ?? []) as $g) {
             $gdate = (string) ($g['date'] ?? '');
             $pairKey = ($g['awayTeam']['abbreviation'] ?? '') . '|' . ($g['homeTeam']['abbreviation'] ?? '');
@@ -1897,9 +2002,20 @@ if ($action === 'nfl_compare') {
             $home = $g['homeTeam']['abbreviation'] ?? null;
             if (!$away || !$home) continue;
             $away = cmp_abbr($away); $home = cmp_abbr($home);
-            $err = null;
-            $m = nfl_com_metrics($g['id'], $away, $home, $err);
-            $nflByPair[cmp_abbr($away) . '|' . cmp_abbr($home)] = [
+            $gdMap[count($gdJobs)] = [$g, $away, $home];
+            $gdJobs[] = [
+                'url' => 'https://api.nfl.com/experience/v2/gamedetails/' . $g['id'] .
+                    '?includeDriveChart=true&includeReplays=false&includeStandings=false&includeTaggedVideos=false',
+                'cache' => sys_get_temp_dir() . '/calcparley_nflcache_nfl_gd_' . $g['id'] . '.json',
+                'ttl' => 120
+            ];
+        }
+        $gdRes = nfl_multi_cached($gdJobs);
+        foreach ($gdMap as $i => [$g, $away, $home]) {
+            $r = $gdRes[$i] ?? ['data' => null, 'error' => 'missing'];
+            $m = $r['data'] !== null ? nfl_com_parse($r['data'], $away, $home) : null;
+            $err = $r['data'] !== null ? null : ($r['error'] ?? 'nfl gamedetails');
+            $nflByPair[$away . '|' . $home] = [
                 'metrics' => $m,
                 'error' => $err,
                 'status' => is_array($g['status'] ?? null) ? ($g['status']['name'] ?? $g['status']['id'] ?? '') : (string) ($g['status'] ?? ''),
