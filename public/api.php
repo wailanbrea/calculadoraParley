@@ -1848,11 +1848,17 @@ if ($action === 'nfl_compare') {
     if ($week !== null) {
         $gamesResp = nfl_fetch_cached('https://api.nfl.com/experience/v1/games?season=2026&seasonType=REG&week=' . $week, 'nfl_games_w' . $week, 300);
         foreach (($gamesResp['games'] ?? []) as $g) {
-            // fecha local (Santo Domingo) del juego, como hace ESPN: evita
-            // meter juegos del sabado/domingo en la consulta del dia de hoy
-            $gdt = new DateTime((string) ($g['date'] ?? ''));
-            $gdt->setTimezone(new DateTimeZone('America/Santo_Domingo'));
-            if ($gdt->format('Y-m-d') !== $date) continue;
+            // fecha local (Santo Domingo): los juegos con hora vienen en UTC y
+            // se convierten; los que vienen solo fecha (programados) ya son fecha local
+            $gdate = (string) ($g['date'] ?? '');
+            if (strpos($gdate, 'T') !== false) {
+                $gdt = new DateTime($gdate);
+                $gdt->setTimezone(new DateTimeZone('America/Santo_Domingo'));
+                $localDate = $gdt->format('Y-m-d');
+            } else {
+                $localDate = substr($gdate, 0, 10);
+            }
+            if ($localDate !== $date) continue;
             $away = $g['awayTeam']['abbreviation'] ?? null;
             $home = $g['homeTeam']['abbreviation'] ?? null;
             if (!$away || !$home) continue;
