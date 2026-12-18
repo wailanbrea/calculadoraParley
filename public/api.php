@@ -1787,6 +1787,16 @@ function nfl_multi_cached(array $jobs, int $conc = 4) {
             $mh = curl_multi_init();
             $handles = [];
             foreach ($chunk as $i => $j) {
+                $hdrs = [
+                    'Accept: application/json',
+                    'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                    'Referer: https://www.nfl.com/'
+                ];
+                // Bearer solo para api.nfl.com: el relay jina rechaza peticiones con Authorization.
+                if (!$viaJina && strpos($j['url'], 'api.nfl.com') !== false) {
+                    $tok = nfl_token($tErr);
+                    if ($tok) $hdrs[] = 'Authorization: Bearer ' . $tok;
+                }
                 $ch = curl_init($viaJina ? 'https://r.jina.ai/' . $j['url'] : $j['url']);
                 curl_setopt_array($ch, [
                     CURLOPT_RETURNTRANSFER => true,
@@ -1795,12 +1805,7 @@ function nfl_multi_cached(array $jobs, int $conc = 4) {
                     CURLOPT_CONNECTTIMEOUT => 6,
                     CURLOPT_TIMEOUT => 25,
                     CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-                    CURLOPT_HTTPHEADER => [
-                        'Accept: application/json',
-                        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                        'Referer: https://www.nfl.com/',
-                        'Authorization: Bearer ' . (nfl_token($tErr) ?? '')
-                    ]
+                    CURLOPT_HTTPHEADER => $hdrs
                 ]);
                 $handles[$i] = $ch;
                 curl_multi_add_handle($mh, $ch);
