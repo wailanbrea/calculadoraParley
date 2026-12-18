@@ -11,6 +11,28 @@ import {
 } from '../defaultData';
 import { cleanDouble } from '../calculatorEngine';
 
+const SI_NO_TYPE_ORDER = { O: 0, P: 1, U: 2 };
+
+const parseSiNoNumber = (value, fallback = 0) => {
+  const parsed = parseFloat(value);
+  return Number.isNaN(parsed) ? fallback : parsed;
+};
+
+const compareSiNoRows = (a, b) => {
+  const totalDiff = parseSiNoNumber(a.total) - parseSiNoNumber(b.total);
+  if (totalDiff !== 0) return totalDiff;
+
+  const typeA = String(a.tipo || '').trim().toUpperCase();
+  const typeB = String(b.tipo || '').trim().toUpperCase();
+  const typeDiff = (SI_NO_TYPE_ORDER[typeA] ?? 99) - (SI_NO_TYPE_ORDER[typeB] ?? 99);
+  if (typeDiff !== 0) return typeDiff;
+
+  const lineDiff = parseSiNoNumber(a.linea) - parseSiNoNumber(b.linea);
+  if (lineDiff !== 0) return lineDiff;
+
+  return parseSiNoNumber(a.precioSi) - parseSiNoNumber(b.precioSi);
+};
+
 // ==========================================
 // Subcomponente: Tab SOLO
 // ==========================================
@@ -270,8 +292,8 @@ const SiNoSettingsTab = React.memo(({ precios, onRowChange, onDeleteRow, onAddRo
                 <td>
                   <select className="table-input" value={row.tipo} onChange={e => onRowChange(row.originalIndex, 'tipo', e.target.value)} style={{ width: '70px' }}>
                     <option value="O">O</option>
-                    <option value="U">U</option>
                     <option value="P">P</option>
+                    <option value="U">U</option>
                   </select>
                 </td>
                 <td><input type="text" className="table-input" key={`snlin-${row.originalIndex}-${row.linea}`} defaultValue={row.linea} onBlur={e => onRowChange(row.originalIndex, 'linea', e.target.value)} style={{ width: '80px' }} /></td>
@@ -299,8 +321,8 @@ const SiNoSettingsTab = React.memo(({ precios, onRowChange, onDeleteRow, onAddRo
             <label className="form-label">Tipo</label>
             <select className="form-input" value={newSiNo.tipo} onChange={e => setNewSiNo(p => ({...p, tipo: e.target.value}))}>
               <option value="O">Over (O)</option>
-              <option value="U">Under (U)</option>
               <option value="P">Push (P)</option>
+              <option value="U">Under (U)</option>
             </select>
           </div>
           <div className="form-group">
@@ -1989,7 +2011,7 @@ export default function Settings({ config, onSaveConfig, dashboardGames = [] }) 
     if (config) {
       setCasaRanges((config.casaAdjustRanges || []).slice().sort((a, b) => a.min - b.min));
       setVisitRanges((config.visitAdjustRanges || []).slice().sort((a, b) => a.min - b.min));
-      setSiNoPrecios((config.preciosSiNo || []).slice().sort((a, b) => a.total - b.total));
+      setSiNoPrecios((config.preciosSiNo || []).slice().sort(compareSiNoRows));
       setPaPrecios((config.preciosPa || []).slice().sort((a, b) => (parseInt(a.linea, 10) || 0) - (parseInt(b.linea, 10) || 0)));
       setTercioPrecios((config.preciosTercio || []).slice().sort((a, b) => a.total - b.total));
       setMlbRunlineRules(config.mlbRunlineRules || []);
@@ -2074,7 +2096,7 @@ export default function Settings({ config, onSaveConfig, dashboardGames = [] }) 
         if (isNaN(val)) val = value;
       }
       copy[actualIdx] = { ...copy[actualIdx], [field]: val };
-      return copy;
+      return copy.sort(compareSiNoRows);
     });
   };
 
@@ -2083,7 +2105,7 @@ export default function Settings({ config, onSaveConfig, dashboardGames = [] }) 
   };
 
   const addSiNoRow = (row) => {
-    setSiNoPrecios(prev => [...prev, row].sort((a, b) => a.total - b.total));
+    setSiNoPrecios(prev => [...prev, row].sort(compareSiNoRows));
   };
 
   // --- Manejadores CRUD PA ---
@@ -2172,7 +2194,7 @@ export default function Settings({ config, onSaveConfig, dashboardGames = [] }) 
     const newConfig = {
       casaAdjustRanges: casaRanges.slice().sort((a, b) => a.min - b.min),
       visitAdjustRanges: visitRanges.slice().sort((a, b) => a.min - b.min),
-      preciosSiNo: siNoPrecios.slice().sort((a, b) => a.total - b.total),
+      preciosSiNo: siNoPrecios.slice().sort(compareSiNoRows),
       preciosPa: paPrecios.slice().sort((a, b) => (parseInt(a.linea, 10) || 0) - (parseInt(b.linea, 10) || 0)),
       preciosTercio: tercioPrecios.slice().sort((a, b) => a.total - b.total),
       mlbRunlineRules: mlbRunlineRules.slice().sort((a, b) => {

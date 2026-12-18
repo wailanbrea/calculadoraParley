@@ -53,3 +53,5 @@ verificacion_resultados.json
 
 # Grafo de conocimiento Graphify (artefacto generado, local)
 graphify-out/
+
+server_vacations.json

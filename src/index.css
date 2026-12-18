@@ -325,9 +325,47 @@ body {
 }
 
 .closing-detail-list {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
   margin-top: 0.35rem;
+}
+
+.closing-employee-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.closing-employee-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border-color, #d1d5db);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.closing-employee-option input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.closing-employee-option:has(input:checked) {
+  background: rgba(124, 58, 237, 0.1);
+  border-color: #8b5cf6;
+}
+
+.closing-employee-option:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .closing-detail-list span {
@@ -1160,6 +1198,9 @@ body {
     width: 100%;
     padding: 1.5rem;
   }
+  .page-header { align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
+  .glass-panel { padding: 1.25rem; border-radius: 14px; }
+  .page-title { font-size: 1.45rem; }
   .scoreboard-comparator-page {
     margin: -1.5rem;
   }
@@ -1304,3 +1345,54 @@ body {
   }
 }
 
+
+.vacation-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 1rem; }
+.vacation-layout > * { min-width: 0; }
+.vacation-layout h3 { margin-bottom: .75rem; }
+.vacation-help { color: var(--text-muted); font-size: .85rem; margin: .6rem 0 1rem; }
+.vacation-layout .form-label { margin-top: .8rem; }
+.vacation-layout .form-label { display: block; margin-bottom: .35rem; }
+.vacation-layout .form-input { display: block; width: 100%; }
+.vacation-layout hr { margin: 1.4rem 0; border: 0; border-top: 1px solid #d1d5db; }
+.vacation-layout form .btn { margin-top: 1rem; width: 100%; }
+.vacation-legend, .vacation-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
+.vacation-legend span { padding: .2rem .5rem; font-size: .78rem; }
+.vacation-record { border: 1px solid var(--border-color, #d1d5db); border-radius: 8px; padding: .75rem; margin-top: .75rem; font-size: .85rem; }
+.vacation-history { grid-column: 1 / -1; }
+.vacation-history select { max-width: 140px; }
+.vacation-table { overflow-x: auto; margin: 1rem 0; }
+.vacation-error { color: #b91c1c; }
+.vacation-calendar .fc-event-title { white-space: normal; font-size: .75rem; }
+.vacation-calendar .fc-toolbar-title { font-size: 1.1rem; }
+.vacation-calendar .fc-button { font-size: .78rem; }
+.vacation-calendar { overflow: hidden; }
+.vacation-calendar .fc { min-width: 0; width: 100%; }
+.closing-calendar-layout { min-width: 0; }
+.closing-calendar-layout > * { min-width: 0; }
+@media (max-width: 1000px) {
+  .vacation-layout { grid-template-columns: minmax(0, 1fr); }
+  .closing-calendar-layout { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 550px) {
+  .main-content { padding: .75rem; }
+  .sidebar { padding: .85rem; }
+  .brand-section { justify-content: center; margin-bottom: .8rem; }
+  .brand-name { font-size: 1rem; }
+  .nav-links { justify-content: flex-start; gap: .35rem; max-height: 9rem; overflow-y: auto; }
+  .nav-link { padding: .55rem .65rem; gap: .4rem; font-size: .78rem; border-radius: 8px; }
+  .nav-link svg { width: 16px; height: 16px; }
+  .glass-panel { padding: .85rem; border-radius: 12px; }
+  .page-title { font-size: 1.25rem; }
+  .page-subtitle { font-size: .8rem; }
+  .vacation-calendar .fc-header-toolbar, .closing-calendar .fc-header-toolbar { flex-wrap: wrap; gap: .5rem; }
+  .vacation-calendar .fc-toolbar-chunk, .closing-calendar .fc-toolbar-chunk { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .vacation-calendar .fc-toolbar-title, .closing-calendar .fc-toolbar-title { font-size: .95rem; }
+  .vacation-calendar .fc-button, .closing-calendar .fc-button { padding: .35rem .5rem; font-size: .72rem; }
+  .vacation-calendar .fc-daygrid-day-number, .closing-calendar .fc-daygrid-day-number { padding: .2rem; font-size: .72rem; }
+  .vacation-calendar .fc-col-header-cell-cushion, .closing-calendar .fc-col-header-cell-cushion { font-size: .68rem; padding: .25rem 0; }
+  .vacation-calendar .fc-event-title, .closing-calendar .fc-event { font-size: .65rem; }
+  .vacation-calendar .fc-daygrid-day-frame, .closing-calendar .fc-daygrid-day-frame { min-height: 62px; }
+  .vacation-calendar .fc-daygrid-day-events, .closing-calendar .fc-daygrid-day-events { max-height: 3.2rem; overflow: hidden; }
+  .vacation-calendar .fc-daygrid-event, .closing-calendar .fc-daygrid-event { margin: 1px 0; }
+  .vacation-layout .mapping-table { font-size: .76rem; }
+}

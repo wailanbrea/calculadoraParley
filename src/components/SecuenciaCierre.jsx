@@ -1,3 +1,6 @@
+import CalendarioVacaciones from './CalendarioVacaciones';
+import { generationSlots, weekdayDefaults, sequenceEmployeeIds } from '../generationDefaults';
+import { mergeDanielEmployee } from '../mergeDanielEmployee';
 import React, { useEffect, useMemo, useState } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
@@ -14,17 +17,29 @@ const FIXED_START_TIME = '16:00';
 const FIXED_END_TIME = '00:00';
 const DAYS = ['Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo'];
 const GENERATION_DAYS = ['Viernes', 'Sabado', 'Domingo', 'Lunes', 'Martes', 'Miercoles', 'Jueves'];
+const SHIFT_SLOTS = [
+  { key: 'morning', label: 'Dia' },
+  { key: 'middle', label: 'Intermedio' },
+  { key: 'night', label: 'Noche' }
+];
 const STATUS_OPTIONS = ['Pendiente', 'Generado', 'Confirmado', 'En curso', 'Completado', 'Cancelado', 'Modificado'];
 const ABSENCE_TYPES = ['Libre', 'Vacaciones', 'Permiso', 'Cambio de turno', 'Enfermedad', 'Sustitucion', 'Otro'];
 const SENIOR_EMPLOYEE_IDS = new Set(['emp-1', 'emp-2', 'emp-3', 'emp-4']);
+const NIGHT_SEQUENCE_EMPLOYEE_IDS = new Set(['emp-1', 'emp-2', 'emp-3', 'emp-4', 'emp-5', 'emp-6']);
+const WEEKEND_FREE_EMPLOYEE_IDS = new Set(['emp-3', 'emp-5', 'emp-6', 'emp-1', 'emp-8', 'emp-9', 'emp-10', 'emp-11', 'emp-12']);
 
 const defaultEmployees = [
-  { id: 'emp-1', name: 'Daniel', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true },
-  { id: 'emp-2', name: 'Ariel', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true },
-  { id: 'emp-3', name: 'Diego', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true },
-  { id: 'emp-4', name: 'Chamo', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true },
-  { id: 'emp-5', name: 'Michael', canCloseAlone: false, canMiniRotate: false, level: 'Semi Senior', active: true },
-  { id: 'emp-6', name: 'Guillermo', canCloseAlone: false, canMiniRotate: false, level: 'Semi Senior', active: true }
+  { id: 'emp-1', name: 'Daniel', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true, participatesInNight: true, participatesInWeekendFree: true },
+  { id: 'emp-2', name: 'Ariel', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true, participatesInNight: true, participatesInWeekendFree: false },
+  { id: 'emp-3', name: 'Diego', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true, participatesInNight: true, participatesInWeekendFree: true, weekendAlias: 'Diego Pineda' },
+  { id: 'emp-4', name: 'Chamo', canCloseAlone: true, canMiniRotate: true, level: 'Senior', active: true, participatesInNight: true, participatesInWeekendFree: false },
+  { id: 'emp-5', name: 'Michael', canCloseAlone: false, canMiniRotate: false, level: 'Semi Senior', active: true, participatesInNight: true, participatesInWeekendFree: true, weekendAlias: 'Michael Duval JS' },
+  { id: 'emp-6', name: 'Guillermo', canCloseAlone: false, canMiniRotate: false, level: 'Semi Senior', active: true, participatesInNight: true, participatesInWeekendFree: true, weekendAlias: 'Guillermo Done Js' },
+  { id: 'emp-8', name: 'Juan Carlos Amador', canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: true },
+  { id: 'emp-9', name: 'Ruben JS', canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: true },
+  { id: 'emp-10', name: 'OG Js', canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: true },
+  { id: 'emp-11', name: 'Jose Js', canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: true },
+  { id: 'emp-12', name: 'Angel Js', canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: true }
 ];
 
 const EMPLOYEE_IDS = {
@@ -33,8 +48,107 @@ const EMPLOYEE_IDS = {
   Diego: 'emp-3',
   Chamo: 'emp-4',
   Michael: 'emp-5',
-  Guillermo: 'emp-6'
+  Guillermo: 'emp-6',
+  'Diego Pineda': 'emp-3',
+  'Michael Duval JS': 'emp-5',
+  'Guillermo Done Js': 'emp-6',
+  'Bsolutions.dev': 'emp-1',
+  'Juan Carlos Amador': 'emp-8',
+  'Ruben JS': 'emp-9',
+  'OG Js': 'emp-10',
+  'Jose Js': 'emp-11',
+  'Angel Js': 'emp-12'
 };
+
+const defaultWeekendRotationOrder = ['emp-3', 'emp-1', 'emp-5', 'emp-8', 'emp-9', 'emp-6', 'emp-10', 'emp-11', 'emp-12'];
+
+const defaultWeekendPolicy = {
+  effectiveFrom: '2026-09-01',
+  maxFullWeekendFree: 1,
+  allowExtraSundayFree: false,
+  blockIfAnyVacation: true,
+  blockedWeekendConsumesRotationTurn: false
+};
+
+const defaultWeekendFreeAssignments = [
+  ['2026-01-03', '2026-01-04', 'emp-6', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-01-10', '2026-01-11', 'emp-12', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-02-28', '2026-03-01', 'emp-3', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-03-14', '2026-03-15', 'emp-6', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-03-21', '2026-03-22', 'emp-10', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-03-28', '2026-03-29', 'emp-5', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-04-04', '2026-04-05', 'emp-8', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-04-11', '2026-04-12', 'emp-11', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-04-18', '2026-04-19', 'emp-7', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-04-25', '2026-04-26', 'emp-3', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-05-09', '2026-05-10', 'emp-9', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-05-16', '2026-05-17', 'emp-6', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-05-23', '2026-05-24', 'emp-10', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-05-30', '2026-05-31', 'emp-12', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-06-06', '2026-06-07', 'emp-11', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-06-20', '2026-06-21', 'emp-3', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-06-27', '2026-06-28', 'emp-7', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-07-04', '2026-07-05', 'emp-5', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-07-11', '2026-07-12', 'emp-8', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-07-18', '2026-07-19', 'emp-9', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-07-25', '2026-07-26', 'emp-6', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-08-01', '2026-08-02', 'emp-10', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-08-22', '2026-08-23', 'emp-11', 'FULL_WEEKEND', 'Fin de semana libre'],
+  ['2026-08-29', '2026-08-30', 'emp-12', 'FULL_WEEKEND', 'Fin de semana libre adicional'],
+  ['2026-09-05', '2026-09-06', 'emp-3', 'FULL_WEEKEND', 'Fin de semana libre']
+].map(([start, end, employeeId, assignmentType, notes]) => ({
+  id: `wfree-${start}-${employeeId}`,
+  employeeId: employeeId === 'emp-7' ? 'emp-1' : employeeId,
+  weekendStartDate: start,
+  weekendEndDate: end,
+  assignmentType,
+  status: 'CONFIRMED',
+  reason: 'Historial confirmado 2026',
+  source: 'HISTORICAL_IMPORT',
+  isManualOverride: false,
+  notes
+}));
+
+const defaultSundayFreeAssignments = [
+  ['2026-01-18', 'emp-8', 'Domingo libre por cumpleanos'],
+  ['2026-02-08', 'emp-10', 'Domingo libre adicional'],
+  ['2026-02-15', 'emp-11', 'Domingo libre adicional'],
+  ['2026-02-22', 'emp-7', 'Domingo libre adicional'],
+  ['2026-03-08', 'emp-9', 'Domingo libre adicional'],
+  ['2026-05-03', 'emp-8', 'Dia libre domingo'],
+  ['2026-06-07', 'emp-8', 'Domingo solamente'],
+  ['2026-06-14', 'emp-9', 'Domingo libre adicional'],
+  ['2026-06-21', 'emp-11', 'Domingo libre adicional'],
+  ['2026-06-28', 'emp-12', 'Domingo libre adicional'],
+  ['2026-07-05', 'emp-3', 'Domingo libre adicional'],
+  ['2026-07-19', 'emp-5', 'Domingo libre por cumpleanos'],
+  ['2026-07-26', 'emp-10', 'Domingo libre adicional'],
+  ['2026-08-02', 'emp-12', 'Domingo libre por cumpleanos'],
+  ['2026-08-09', 'emp-7', 'Domingo libre adicional'],
+  ['2026-08-16', 'emp-6', 'Domingo libre adicional'],
+  ['2026-08-23', 'emp-8', 'Domingo libre'],
+  ['2026-08-30', 'emp-5', 'Ultimo domingo libre adicional anunciado']
+].map(([date, employeeId, notes]) => ({
+  id: `wfree-sunday-${date}-${employeeId}`,
+  employeeId: employeeId === 'emp-7' ? 'emp-1' : employeeId,
+  weekendStartDate: date,
+  weekendEndDate: date,
+  assignmentType: 'SUNDAY_ONLY',
+  status: 'CONFIRMED',
+  reason: 'Domingo libre historico',
+  source: 'HISTORICAL_IMPORT',
+  isManualOverride: false,
+  notes
+}));
+
+const defaultVacations = [
+  { id: 'vac-juan-2026-01-20', employeeId: 'emp-8', startDate: '2026-01-20', endDate: '2026-02-13', returnDate: '2026-02-14', status: 'CONFIRMED', notes: 'Reintegro 2026-02-14' },
+  { id: 'vac-jose-2026-04-25', employeeId: 'emp-11', startDate: '2026-04-25', endDate: '2026-05-08', returnDate: '2026-05-09', status: 'CONFIRMED', notes: 'Reintegro 2026-05-09' },
+  { id: 'vac-guillermo-2026-06-13', employeeId: 'emp-6', startDate: '2026-06-13', endDate: '2026-07-02', returnDate: '', status: 'CONFIRMED', notes: 'Vacaciones confirmadas' },
+  { id: 'vac-jose-2026-07-11', employeeId: 'emp-11', startDate: '2026-07-11', endDate: '2026-07-25', returnDate: '', status: 'CONFIRMED', notes: 'Confirmada segun chat' },
+  { id: 'vac-diego-2026-08-07', employeeId: 'emp-3', startDate: '2026-08-07', endDate: '2026-08-16', returnDate: '2026-08-17', status: 'CONFIRMED', notes: 'Reintegro 2026-08-17' },
+  { id: 'vac-ruben-2026-09-22', employeeId: 'emp-9', startDate: '2026-09-22', endDate: '', returnDate: '', status: 'PENDING_END_DATE', notes: 'Inicio previsto; falta fecha final' }
+];
 
 const historicalSequence = [
   { date: '2026-06-15', day: 'Lunes', names: ['Daniel', 'Michael', 'Diego'] },
@@ -82,7 +196,7 @@ const defaultSettings = {
   firstExitTime: '22:00',
   closingCount: 2,
   miniRotationSize: 2,
-  sequenceMode: 'pair',
+  sequenceMode: 'triple',
   timezone: 'America/Santo_Domingo',
   maxEmployees: 5,
   generationDay: 'Jueves'
@@ -99,18 +213,74 @@ const defaultState = {
   },
   rotations: {},
   schedules: [],
+  weekendFree: {
+    rotationOrder: defaultWeekendRotationOrder,
+    rotationPointer: 1,
+    policy: defaultWeekendPolicy,
+    assignments: [...defaultWeekendFreeAssignments, ...defaultSundayFreeAssignments],
+    vacations: defaultVacations
+  },
   logs: [],
   historySeedVersion: ''
 };
 
 function normalizeEmployees(employees) {
-  return (Array.isArray(employees) && employees.length ? employees : defaultEmployees).map(emp => ({
+  const source = Array.isArray(employees) && employees.length ? employees : [];
+  const byId = new Map(defaultEmployees.map(emp => [emp.id, { ...emp }]));
+  source.forEach(emp => {
+    const defaults = byId.get(emp.id) || {};
+    byId.set(emp.id, { ...defaults, ...emp });
+  });
+  source.forEach(emp => {
+    if (!defaultEmployees.some(defaultEmp => defaultEmp.id === emp.id)) byId.set(emp.id, { ...emp });
+  });
+  return [...byId.values()].map(emp => ({
     ...emp,
-    level: SENIOR_EMPLOYEE_IDS.has(emp.id) ? 'Senior' : emp.level
+    level: SENIOR_EMPLOYEE_IDS.has(emp.id) ? 'Senior' : emp.level,
+    participatesInNight: emp.participatesInNight ?? NIGHT_SEQUENCE_EMPLOYEE_IDS.has(emp.id),
+    participatesInWeekendFree: emp.participatesInWeekendFree ?? WEEKEND_FREE_EMPLOYEE_IDS.has(emp.id)
   }));
 }
 
+function normalizeWeekendFree(weekendFree) {
+  const loaded = weekendFree || {};
+  const assignmentsById = new Map([
+    ...defaultWeekendFreeAssignments,
+    ...defaultSundayFreeAssignments,
+    ...(Array.isArray(loaded.assignments) ? loaded.assignments : [])
+  ].map(item => [item.id, item]));
+  const vacationsById = new Map([
+    ...defaultVacations,
+    ...(Array.isArray(loaded.vacations) ? loaded.vacations : [])
+  ].map(item => [item.id, item]));
+
+  return {
+    rotationOrder: Array.isArray(loaded.rotationOrder) && loaded.rotationOrder.length ? loaded.rotationOrder : defaultWeekendRotationOrder,
+    rotationPointer: Number.isInteger(loaded.rotationPointer) ? loaded.rotationPointer : 1,
+    policy: { ...defaultWeekendPolicy, ...(loaded.policy || {}) },
+    assignments: [...assignmentsById.values()].sort((a, b) => String(a.weekendStartDate).localeCompare(String(b.weekendStartDate))),
+    vacations: [...vacationsById.values()].sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
+  };
+}
+
+function normalizeSchedules(schedules) {
+  return (Array.isArray(schedules) ? schedules : []).map(shift => {
+    const shifts = normalizeShiftSlots(shift);
+    const employeeIds = Array.isArray(shift.employeeIds) ? shift.employeeIds : shifts.night;
+    return {
+      ...shift,
+      shifts,
+      employeeIds,
+      order: Array.isArray(shift.order) ? shift.order : employeeIds,
+      primaryOrder: Array.isArray(shift.primaryOrder) ? shift.primaryOrder : employeeIds,
+      miniOrder: Array.isArray(shift.miniOrder) ? shift.miniOrder : [],
+      morningOnlyIds: Array.isArray(shift.morningOnlyIds) ? shift.morningOnlyIds : []
+    };
+  });
+}
+
 function normalizeState(parsed) {
+  parsed = mergeDanielEmployee(parsed);
   const loadedState = {
     ...defaultState,
     ...(parsed || {}),
@@ -118,7 +288,8 @@ function normalizeState(parsed) {
     employees: normalizeEmployees(parsed?.employees),
     templates: { ...defaultState.templates, ...(parsed?.templates || {}) },
     rotations: parsed?.rotations || {},
-    schedules: Array.isArray(parsed?.schedules) ? parsed.schedules : [],
+    schedules: normalizeSchedules(parsed?.schedules),
+    weekendFree: normalizeWeekendFree(parsed?.weekendFree),
     logs: Array.isArray(parsed?.logs) ? parsed.logs : [],
     historySeedVersion: parsed?.historySeedVersion || ''
   };
@@ -168,6 +339,7 @@ async function saveStateToServer(nextState) {
 }
 
 function groupKey(ids) {
+  ids = sequenceEmployeeIds(ids);
   return [...new Set(ids)].sort().join('-');
 }
 
@@ -176,8 +348,9 @@ function sameGroup(idsA, idsB) {
 }
 
 function sequenceForRotation(ids, rotationState) {
+  ids = sequenceEmployeeIds(ids);
   if (Array.isArray(rotationState?.sequence) && sameGroup(ids, rotationState.sequence)) {
-    return rotationState.sequence;
+    return sequenceEmployeeIds(rotationState.sequence);
   }
   return ids;
 }
@@ -193,6 +366,7 @@ function idsFromNames(list) {
 }
 
 function setRotationFromSequence(rotations, ids, sequence, date) {
+  ids = sequenceEmployeeIds(ids); sequence = sequenceEmployeeIds(sequence);
   if (!ids.length) return rotations;
   const key = groupKey(ids);
   const normalizedSequence = sequenceForRotation(ids, { sequence });
@@ -219,6 +393,11 @@ function buildHistoricalSchedules() {
       startTime: defaultSettings.startTime,
       endTime: defaultSettings.endTime,
       firstExitTime: defaultSettings.firstExitTime,
+      shifts: {
+        morning: [],
+        middle: [],
+        night: employeeIds
+      },
       employeeIds,
       order: employeeIds,
       primaryOrder: employeeIds,
@@ -319,6 +498,68 @@ function fridayOnOrBefore(dateIso) {
   return formatLocalIsoDate(date);
 }
 
+function effectiveShiftIds(shift) {
+  const ids = Array.isArray(shift?.order) && shift.order.length ? shift.order : (shift?.employeeIds || []);
+  const morningOnlyIds = Array.isArray(shift?.morningOnlyIds) ? shift.morningOnlyIds : [];
+  return sequenceEmployeeIds(ids).filter(id => !morningOnlyIds.includes(id));
+}
+
+function usesTripleSequence(employeeIds) {
+  return sequenceEmployeeIds(employeeIds).length >= 3;
+}
+
+function findPreviousShiftForGroup(schedules, employeeIds, date, morningOnlyIds = []) {
+  const effectiveIds = sequenceEmployeeIds(employeeIds).filter(id => !morningOnlyIds.includes(id));
+  if (!effectiveIds.length) return null;
+  const key = groupKey(effectiveIds);
+  return (Array.isArray(schedules) ? schedules : [])
+    .filter(shift => shift.date < date && shift.status !== 'Cancelado' && !shift.excludeFromFutureCalculations && shift.order?.length && groupKey(effectiveShiftIds(shift)) === key)
+    .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+}
+
+function applyPreviousGroupRotation(rotations, employeeIds, previousShift, settings, morningOnlyIds = []) {
+  const effectiveIds = sequenceEmployeeIds(employeeIds).filter(id => !morningOnlyIds.includes(id));
+  if ((!usesTripleSequence(effectiveIds, settings) && effectiveIds.length !== 2) || !previousShift) return rotations;
+  let previousOrder = effectiveShiftIds(previousShift);
+  if (!sameGroup(effectiveIds, previousOrder) || effectiveIds.length !== previousOrder.length) return rotations;
+  // En un turno de solo dos, alternar el cierre real aunque se haya editado
+  // manualmente el cerrador sin cambiar el orden visible.
+  if (effectiveIds.length === 2 && previousOrder.includes(previousShift.closerId)) {
+    previousOrder = [...previousOrder.filter(id => id !== previousShift.closerId), previousShift.closerId];
+  }
+  const key = groupKey(effectiveIds);
+  return {
+    ...rotations,
+    [key]: {
+      ...(rotations[key] || {}),
+      sequence: previousOrder,
+      cursor: 1,
+      lastAdvancedAt: `${previousShift.date}T23:59:00`
+    }
+  };
+}
+
+function getCurrentWeekendStart() {
+  return fridayOnOrBefore(formatLocalIsoDate(new Date()));
+}
+
+function getSuggestedGenerationStart(schedules = []) {
+  const currentWeekendStart = getCurrentWeekendStart();
+  const scheduledDates = new Set((Array.isArray(schedules) ? schedules : []).map(shift => shift.date).filter(Boolean));
+  const datesUntilToday = [...scheduledDates].filter(date => date <= formatLocalIsoDate(new Date())).sort();
+  if (!datesUntilToday.length) return currentWeekendStart || getNextWeekendStart();
+
+  const lastScheduledDate = datesUntilToday[datesUntilToday.length - 1];
+  const lastScheduledWeekStart = fridayOnOrBefore(lastScheduledDate);
+  const lastScheduledWeekComplete = GENERATION_DAYS.every((_, index) => scheduledDates.has(nextIsoDate(lastScheduledWeekStart, index)));
+
+  if (lastScheduledWeekComplete && lastScheduledWeekStart <= currentWeekendStart) {
+    return nextIsoDate(lastScheduledWeekStart, 7);
+  }
+
+  return lastScheduledWeekStart || currentWeekendStart || getNextWeekendStart();
+}
+
 function dayNameFromDate(dateIso) {
   const dayIndex = parseLocalDate(dateIso).getDay();
   return ['Domingo', 'Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado'][dayIndex];
@@ -333,9 +574,26 @@ function formatTime12(value) {
   return `${hour}:${minute.padStart(2, '0')} ${suffix}`;
 }
 
-function buildManualShiftPatch(order, employees = defaultEmployees, settings = defaultSettings, reason = 'Secuencia editada manualmente') {
-  const closingPool = settings.sequenceMode === 'triple' ? [] : order.slice(-2);
+function buildManualShiftPatch(order, employees = defaultEmployees, settings = defaultSettings, closerId = '', reason = 'Secuencia editada manualmente') {
+  order = sequenceEmployeeIds(order);
+  if (!order.length) {
+    return {
+      employeeIds: [],
+      order: [],
+      primaryOrder: [],
+      miniOrder: [],
+      groupKey: '',
+      miniKey: '',
+      closerId: '',
+      absenceType: 'Sin Secuencia',
+      reason: 'Sin Secuencia',
+      status: 'Cancelado'
+    };
+  }
+
+  const closingPool = usesTripleSequence(order, settings) ? [] : order.slice(-2);
   const miniOrder = canMiniRotateGroup(closingPool, employees) ? closingPool : [];
+  const resolvedCloserId = order.includes(closerId) ? closerId : order[order.length - 1] || '';
   return {
     employeeIds: order,
     order,
@@ -343,7 +601,7 @@ function buildManualShiftPatch(order, employees = defaultEmployees, settings = d
     miniOrder,
     groupKey: order.length ? groupKey(order) : '',
     miniKey: miniOrder.length > 1 ? groupKey(miniOrder) : '',
-    closerId: order[order.length - 1] || '',
+    closerId: resolvedCloserId,
     reason,
     status: 'Modificado'
   };
@@ -355,6 +613,29 @@ function employeeNameMap(employees) {
 
 function names(ids, nameMap) {
   return ids.map(id => nameMap[id] || id);
+}
+
+function normalizeShiftSlots(shift) {
+  return {
+    morning: Array.isArray(shift?.shifts?.morning) ? shift.shifts.morning : [],
+    middle: Array.isArray(shift?.shifts?.middle) ? shift.shifts.middle : [],
+    night: Array.isArray(shift?.shifts?.night)
+      ? shift.shifts.night
+      : (Array.isArray(shift?.employeeIds) ? shift.employeeIds : [])
+  };
+}
+
+function shiftSlotIds(shift, slot) {
+  return normalizeShiftSlots(shift)[slot] || [];
+}
+
+function withShiftSlot(shift, slot, employeeIds) {
+  const shifts = { ...normalizeShiftSlots(shift), [slot]: [...new Set(employeeIds)].filter(Boolean) };
+  const patch = { shifts };
+  if (slot === 'night') {
+    patch.employeeIds = shifts.night;
+  }
+  return patch;
 }
 
 function normalizeText(value) {
@@ -377,6 +658,7 @@ function parseSequenceInput(value, employeeIds, employees) {
 }
 
 function requestMissingRotation(rotations, employeeIds, employees, date, day) {
+  employeeIds = sequenceEmployeeIds(employeeIds);
   if (!employeeIds.length) return rotations;
   const key = groupKey(employeeIds);
   if (rotations[key]) return rotations;
@@ -394,8 +676,9 @@ function requestMissingRotation(rotations, employeeIds, employees, date, day) {
 }
 
 function closingPoolForMini(employeeIds, rotations, settings) {
+  employeeIds = sequenceEmployeeIds(employeeIds);
   const uniqueIds = [...new Set(employeeIds)].filter(Boolean);
-  if (!uniqueIds.length || settings.sequenceMode === 'triple') return [];
+  if (!uniqueIds.length || usesTripleSequence(uniqueIds, settings)) return [];
   const mainRotation = rotations[groupKey(uniqueIds)] || {};
   const mainSequence = sequenceForRotation(uniqueIds, mainRotation);
   const primaryOrder = rotate(mainSequence, mainRotation.cursor || 0);
@@ -452,22 +735,47 @@ function displayEmployeeWithDeparture(employeeId, nameMap, shift, employees = de
   return departure ? `${name} · ${departure}` : name;
 }
 
+function shiftSlotLabel(slot, day) {
+  if (slot.key === 'morning') {
+    return day === 'Domingo' ? `${slot.label} - 9:00 AM a 3:30 PM` : `${slot.label} - 9:00 AM a 4:00 PM`;
+  }
+  return slot.label;
+}
+
 function canMiniRotateGroup(employeeIds, employees) {
   return employeeIds.length > 1 && employeeIds.every(id => canEmployeeMiniRotate(id, employees));
 }
 
-function calculateShift(employeeIds, rotations, settings, employees = defaultEmployees) {
+function calculateShift(employeeIds, rotations, settings, employees = defaultEmployees, morningOnlyIds = []) {
+  employeeIds = sequenceEmployeeIds(employeeIds);
   const uniqueIds = [...new Set(employeeIds)].filter(Boolean);
   if (!uniqueIds.length) {
     return { groupKey: '', order: [], primaryOrder: [], miniOrder: [], closerId: '', reason: 'Sin empleados seleccionados' };
   }
 
-  const mainKey = groupKey(uniqueIds);
+  const effectiveIds = uniqueIds.filter(id => !morningOnlyIds.includes(id));
+  if (!effectiveIds.length) {
+    return { groupKey: '', order: [], primaryOrder: [], miniOrder: [], closerId: '', reason: 'Todos en turno mañana' };
+  }
+
+  if (effectiveIds.length === 1 && !employees.find(employee => employee.id === effectiveIds[0])?.canCloseAlone) {
+    return {
+      groupKey: '',
+      miniKey: '',
+      order: [],
+      primaryOrder: [],
+      miniOrder: [],
+      closerId: '',
+      reason: 'El empleado asignado no puede cerrar solo'
+    };
+  }
+
+  const mainKey = groupKey(effectiveIds);
   const mainRotation = rotations[mainKey] || {};
-  const mainSequence = sequenceForRotation(uniqueIds, mainRotation);
+  const mainSequence = sequenceForRotation(effectiveIds, mainRotation);
   const mainCursor = mainRotation.cursor || 0;
   const primaryOrder = rotate(mainSequence, mainCursor);
-  if (settings.sequenceMode === 'triple') {
+  if (usesTripleSequence(effectiveIds, settings)) {
     return {
       groupKey: mainKey,
       miniKey: '',
@@ -481,7 +789,6 @@ function calculateShift(employeeIds, rotations, settings, employees = defaultEmp
 
   const closingCount = Math.max(1, Math.min(Number(settings.closingCount) || 2, primaryOrder.length));
   const earlyCount = Math.max(0, primaryOrder.length - closingCount);
-  const earlyOrder = primaryOrder.slice(0, earlyCount);
   const closingPool = primaryOrder.slice(earlyCount);
 
   let miniOrder = closingPool;
@@ -494,19 +801,21 @@ function calculateShift(employeeIds, rotations, settings, employees = defaultEmp
     miniOrder = rotate(miniSequence, miniCursor);
   }
 
-  const order = [...earlyOrder, ...miniOrder];
+  // La mini secuencia solo define quien cierra; el orden visible siempre sigue la rotacion principal.
+  const order = primaryOrder;
   return {
     groupKey: mainKey,
     miniKey,
     order,
     primaryOrder,
     miniOrder,
-    closerId: order[order.length - 1] || '',
+    closerId: miniOrder[miniOrder.length - 1] || '',
     reason: miniKey ? 'Mini rotacion aplicada al grupo de cierre' : 'Rotacion principal aplicada sin mini rotacion'
   };
 }
 
 function advanceRotation(rotations, ids) {
+  ids = sequenceEmployeeIds(ids);
   if (!ids.length) return rotations;
   const key = groupKey(ids);
   const currentRotation = rotations[key] || {};
@@ -520,6 +829,116 @@ function advanceRotation(rotations, ids) {
       cursor: (current + 1) % sequence.length,
       lastAdvancedAt: new Date().toISOString()
     }
+  };
+}
+
+function calculateShiftFromHistory(shift, schedules, rotations, settings, employees) {
+  const morningOnlyIds = shift.morningOnlyIds || [];
+  const previousShift = findPreviousShiftForGroup(schedules, shift.employeeIds, shift.date, morningOnlyIds);
+  const nextRotations = applyPreviousGroupRotation(rotations, shift.employeeIds, previousShift, settings, morningOnlyIds);
+  return calculateShift(shift.employeeIds, nextRotations, settings, employees, morningOnlyIds);
+}
+
+function saturdayOnOrAfter(dateIso) {
+  const date = parseLocalDate(dateIso);
+  const diff = (6 - date.getDay() + 7) % 7;
+  date.setDate(date.getDate() + diff);
+  return formatLocalIsoDate(date);
+}
+
+function vacationOverlapsWeekend(vacation, saturday, sunday) {
+  if (!vacation?.startDate) return false;
+  if (vacation.status === 'CANCELLED') return false;
+  const endDate = vacation.endDate || vacation.returnDate || vacation.startDate;
+  return vacation.startDate <= sunday && endDate >= saturday;
+}
+
+function assignmentForWeekend(assignments, saturday) {
+  return (assignments || []).find(item => item.weekendStartDate === saturday && item.assignmentType === 'FULL_WEEKEND');
+}
+
+function fullWeekendFreeEmployeeForDate(assignments, date) {
+  const assignment = (assignments || []).find(item => (
+    item.assignmentType === 'FULL_WEEKEND' &&
+    ['CONFIRMED', 'PLANNED'].includes(item.status) &&
+    item.employeeId &&
+    item.weekendStartDate <= date &&
+    item.weekendEndDate >= date
+  ));
+  return assignment?.employeeId || '';
+}
+
+function calculateWeekendFree(weekendFree, employees, saturday) {
+  const sunday = nextIsoDate(saturday, 1);
+  const existing = assignmentForWeekend(weekendFree.assignments, saturday);
+  if (existing) return { ...existing, reason: existing.reason || 'Asignacion existente', existing: true };
+
+  const policy = weekendFree.policy || defaultWeekendPolicy;
+  const rotationOrder = (weekendFree.rotationOrder || []).filter(id => employees.some(emp => emp.id === id && emp.active && emp.participatesInWeekendFree));
+  const vacations = (weekendFree.vacations || []).filter(vacation => vacationOverlapsWeekend(vacation, saturday, sunday));
+  const blockingVacations = vacations.filter(vacation => vacation.status !== 'PENDING_END_DATE');
+  const pendingVacations = vacations.filter(vacation => vacation.status === 'PENDING_END_DATE');
+
+  if (policy.blockIfAnyVacation && blockingVacations.length) {
+    return {
+      id: `wfree-blocked-${saturday}`,
+      employeeId: '',
+      weekendStartDate: saturday,
+      weekendEndDate: sunday,
+      assignmentType: 'FULL_WEEKEND',
+      status: 'BLOCKED',
+      reason: 'VACATION_BLOCK',
+      source: 'AUTO_ROTATION',
+      isManualOverride: false,
+      notes: `Bloqueado por vacaciones: ${blockingVacations.map(vacation => vacation.employeeId).join(', ')}`
+    };
+  }
+
+  if (policy.blockIfAnyVacation && pendingVacations.length) {
+    return {
+      id: `wfree-pending-${saturday}`,
+      employeeId: '',
+      weekendStartDate: saturday,
+      weekendEndDate: sunday,
+      assignmentType: 'FULL_WEEKEND',
+      status: 'PENDING',
+      reason: 'PENDING_VACATION_END_DATE',
+      source: 'AUTO_ROTATION',
+      isManualOverride: false,
+      notes: `Falta fecha final de vacaciones: ${pendingVacations.map(vacation => vacation.employeeId).join(', ')}`
+    };
+  }
+
+  const pointer = Math.max(0, Math.min(Number(weekendFree.rotationPointer) || 0, Math.max(rotationOrder.length - 1, 0)));
+  const employeeId = rotationOrder[pointer] || '';
+  return {
+    id: `wfree-auto-${saturday}-${employeeId || 'none'}`,
+    employeeId,
+    weekendStartDate: saturday,
+    weekendEndDate: sunday,
+    assignmentType: 'FULL_WEEKEND',
+    status: employeeId ? 'PLANNED' : 'BLOCKED',
+    reason: employeeId ? 'AUTO_ROTATION' : 'NO_ROTATION_MEMBER',
+    source: 'AUTO_ROTATION',
+    isManualOverride: false,
+    notes: employeeId ? 'Calculado por rotacion vigente desde septiembre 2026' : 'No hay miembros activos en la rotacion'
+  };
+}
+
+function removeEmployeeFromAllSlots(shift, employeeId) {
+  const slots = normalizeShiftSlots(shift);
+  const nextSlots = Object.fromEntries(
+    SHIFT_SLOTS.map(slot => [slot.key, (slots[slot.key] || []).filter(id => id !== employeeId)])
+  );
+  const nightIds = nextSlots.night || [];
+  return {
+    ...shift,
+    shifts: nextSlots,
+    employeeIds: nightIds,
+    order: (shift.order || []).filter(id => id !== employeeId),
+    primaryOrder: (shift.primaryOrder || []).filter(id => id !== employeeId),
+    miniOrder: (shift.miniOrder || []).filter(id => id !== employeeId),
+    closerId: shift.closerId === employeeId ? '' : shift.closerId
   };
 }
 
@@ -542,6 +961,9 @@ function formatLogAction(action) {
     'employee.updated': 'Empleado actualizado',
     'employees.saved': 'Empleados guardados',
     'shift.updated': 'Turno actualizado',
+    'shift.draft_created': 'Dia vacio preparado para editar',
+    'shift.date_repaired': 'Fecha de turno corregida',
+    'shift.unofficial_saved': 'Secuencia no oficial guardada',
     'shift.recalculated': 'Turno recalculado',
     'shift.completed': 'Turno completado',
     'shift.manual_day_updated': 'Secuencia editada para un dia',
@@ -558,6 +980,24 @@ function summarizeLogPayload(log, nameMap) {
   if (log.action === 'weekend.generated') {
     const shifts = payload.shifts || [];
     return `${shifts.length} turnos desde ${payload.weekStart || '-'}: ${shifts.map(shift => `${shift.day} ${shift.date}`).join(', ')}`;
+  }
+  if (log.action === 'weekend_free.generated') {
+    return `${payload.weekendStartDate || '-'} a ${payload.weekendEndDate || '-'} · ${payload.employeeId ? `libre ${nameMap[payload.employeeId] || payload.employeeId}` : payload.reason || 'sin libre'}.`;
+  }
+  if (log.action === 'weekend_free.integration_seeded') {
+    return `Integracion fines libres: ${payload.employees || 0} empleados, ${payload.assignments || 0} registros, ${payload.vacations || 0} vacaciones.`;
+  }
+  if (log.action === 'shift.slot_updated') {
+    return `Turno ${payload.id || '-'} · ${payload.slot || '-'} actualizado.`;
+  }
+  if (log.action === 'shift.draft_created') {
+    return `Se preparo ${payload.date || '-'} para editar su secuencia.`;
+  }
+  if (log.action === 'shift.date_repaired') {
+    return `Turno ${payload.id || '-'} movido de ${payload.from || '-'} a ${payload.to || '-'}.`;
+  }
+  if (log.action === 'shift.unofficial_saved') {
+    return `Orden no oficial: ${names(payload.order || [], nameMap).join(' -> ') || '-'}; no afecta calculos futuros.`;
   }
   if (log.action === 'template.updated') {
     return `${payload.day || '-'}: ${names(payload.employees || [], nameMap).join(', ') || 'sin empleados'}.`;
@@ -590,10 +1030,8 @@ function summarizeLogPayload(log, nameMap) {
 
 export default function SecuenciaCierre() {
   const [state, setState] = useState(loadState);
+  const [calendarVacations, setCalendarVacations] = useState([]);
   const [syncStatus, setSyncStatus] = useState('Cargando datos compartidos...');
-  const [accessGranted, setAccessGranted] = useState(false);
-  const [accessPassword, setAccessPassword] = useState('');
-  const [accessError, setAccessError] = useState('');
   const [statsAccessGranted, setStatsAccessGranted] = useState(false);
   const [statsPassword, setStatsPassword] = useState('');
   const [statsError, setStatsError] = useState('');
@@ -601,23 +1039,19 @@ export default function SecuenciaCierre() {
   const [selectedShiftId, setSelectedShiftId] = useState('');
   const [editShiftId, setEditShiftId] = useState('');
   const [editOrder, setEditOrder] = useState([]);
+  const [editCloserId, setEditCloserId] = useState('');
+  const [editIsUnofficial, setEditIsUnofficial] = useState(false);
   const [editError, setEditError] = useState('');
   const [employeeDrafts, setEmployeeDrafts] = useState(() => state.employees);
   const [employeeDraftError, setEmployeeDraftError] = useState('');
   const [employeeDraftSuccess, setEmployeeDraftSuccess] = useState('');
   const [newEmployeeName, setNewEmployeeName] = useState('');
-  const [weekStart, setWeekStart] = useState(getNextWeekendStart);
-  const [weekendSelection, setWeekendSelection] = useState({
-    Viernes: ['emp-1', 'emp-2', 'emp-3'],
-    Sabado: ['emp-2', 'emp-4', 'emp-5'],
-    Domingo: ['emp-1', 'emp-5', 'emp-6'],
-    Lunes: state.templates.Lunes || [],
-    Martes: state.templates.Martes || [],
-    Miercoles: state.templates.Miercoles || [],
-    Jueves: state.templates.Jueves || []
-  });
+  const [weekStart, setWeekStart] = useState(() => getSuggestedGenerationStart(state.schedules));
+  const [generationOverrides, setGenerationOverrides] = useState({});
   const [simSelection, setSimSelection] = useState(['emp-1', 'emp-2', 'emp-3']);
   const [simCount, setSimCount] = useState(10);
+  const [morningOnlyDraft, setMorningOnlyDraft] = useState([]);
+  const [weekendFreeStart, setWeekendFreeStart] = useState(() => saturdayOnOrAfter(formatLocalIsoDate(new Date())));
 
   useEffect(() => {
     let cancelled = false;
@@ -633,6 +1067,7 @@ export default function SecuenciaCierre() {
           saveState(sharedState);
           setState(sharedState);
           setEmployeeDrafts(sharedState.employees);
+          setWeekStart(getSuggestedGenerationStart(sharedState.schedules));
           setSyncStatus('Datos compartidos cargados');
           return;
         }
@@ -640,6 +1075,7 @@ export default function SecuenciaCierre() {
         const initialState = loadState();
         if (hasUserSavedState(initialState)) {
           await saveStateToServer(initialState);
+          if (!cancelled) setWeekStart(getSuggestedGenerationStart(initialState.schedules));
           if (!cancelled) setSyncStatus('Datos locales subidos al servidor');
           return;
         }
@@ -649,54 +1085,116 @@ export default function SecuenciaCierre() {
       }
     }
 
-    loadServerState();
-    return () => {
-      cancelled = true;
-    };
+     loadServerState();
+     return () => {
+       cancelled = true;
+     };
+   }, []);
+
+useEffect(() => {
+    setMorningOnlyDraft([]);
+  }, [selectedShiftId]);
+
+  useEffect(() => {
+    let active = true;
+    async function refreshVacations() {
+      try {
+        const response = await fetch('./api.php?action=get_vacations', { cache: 'no-store' });
+        const payload = await response.json();
+        if (active && response.ok && payload.success) setCalendarVacations(payload.state.requests);
+      } catch { /* El calendario muestra los errores de conexi?n en su propia vista. */ }
+    }
+    refreshVacations();
+    const timer = setInterval(refreshVacations, 15000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
   const nameMap = useMemo(() => employeeNameMap(state.employees), [state.employees]);
   const activeEmployees = state.employees.filter(emp => emp.active);
+  const activeNightEmployees = activeEmployees.filter(emp => sequenceEmployeeIds([emp.id]).length);
+  const activeWeekendFreeEmployees = activeEmployees.filter(emp => emp.participatesInWeekendFree);
   const generationStart = fridayOnOrBefore(weekStart);
 
   const selectedShift = state.schedules.find(shift => shift.id === selectedShiftId) || null;
-  const calendarEvents = state.schedules.map(shift => ({
+  const selectedPreviousShift = selectedShift
+    ? findPreviousShiftForGroup(state.schedules, selectedShift.employeeIds, selectedShift.date, selectedShift.morningOnlyIds || [])
+    : null;
+  const weekendFreePreview = calculateWeekendFree({ ...state.weekendFree, vacations: [...state.weekendFree.vacations, ...calendarVacations.filter(v => ['APPROVED', 'HISTORICAL'].includes(v.status)).map(v => ({ ...v, status: 'CONFIRMED' }))] }, state.employees, weekendFreeStart);
+  const weekendFreeCounts = (state.weekendFree.assignments || []).reduce((acc, assignment) => {
+    if (assignment.assignmentType === 'FULL_WEEKEND' && assignment.status === 'CONFIRMED' && assignment.employeeId) {
+      acc[assignment.employeeId] = (acc[assignment.employeeId] || 0) + 1;
+    }
+    return acc;
+  }, {});
+  const shiftCalendarEvents = state.schedules.map(shift => ({
     id: shift.id,
     title: shift.day,
     start: shift.date,
     allDay: true,
-    backgroundColor: shift.status === 'Completado' ? '#059669' : shift.status === 'Cancelado' ? '#dc2626' : '#7c3aed',
-    borderColor: shift.status === 'Completado' ? '#059669' : shift.status === 'Cancelado' ? '#dc2626' : '#7c3aed',
+    backgroundColor: shift.excludeFromFutureCalculations ? '#c2410c' : shift.status === 'Completado' ? '#059669' : shift.status === 'Cancelado' ? '#dc2626' : '#7c3aed',
+    borderColor: shift.excludeFromFutureCalculations ? '#c2410c' : shift.status === 'Completado' ? '#059669' : shift.status === 'Cancelado' ? '#dc2626' : '#7c3aed',
     extendedProps: {
       day: shift.day,
+      shifts: normalizeShiftSlots(shift),
       order: shift.order,
       miniOrder: shift.miniOrder,
       closerId: shift.closerId,
       status: shift.status,
+      excludeFromFutureCalculations: Boolean(shift.excludeFromFutureCalculations),
       closer: nameMap[shift.closerId] || '-'
     }
   }));
+  const weekendFreeCalendarEvents = (state.weekendFree.assignments || []).map(assignment => ({
+    id: assignment.id,
+    title: assignment.status === 'BLOCKED' ? 'FDS bloqueado' : 'Libre FDS',
+    start: assignment.weekendStartDate,
+    end: nextIsoDate(assignment.weekendEndDate, 1),
+    allDay: true,
+    editable: false,
+    backgroundColor: assignment.status === 'BLOCKED' ? '#b45309' : '#0f766e',
+    borderColor: assignment.status === 'BLOCKED' ? '#b45309' : '#0f766e',
+    extendedProps: {
+      eventType: 'weekend-free',
+      assignment,
+      employee: nameMap[assignment.employeeId] || '-',
+      status: assignment.status
+    }
+  }));
+  const calendarEvents = [...shiftCalendarEvents, ...weekendFreeCalendarEvents];
   const weekendPreview = (() => {
     let rotations = { ...state.rotations };
-    return GENERATION_DAYS.map((day, index) => {
+    const sequenceHistory = state.schedules.filter(shift => shift.date < generationStart);
+    const preview = [];
+
+    for (const [index, day] of GENERATION_DAYS.entries()) {
       const date = nextIsoDate(generationStart, index);
-      const employeeIds = weekendSelection[day] || [];
+      const freeWeekendEmployeeId = fullWeekendFreeEmployeeForDate(state.weekendFree.assignments, date);
+      const slots = generationSlots(day, date, state.schedules, generationOverrides, state.employees, state.weekendFree.assignments, calendarVacations);
+      const employeeIds = slots.night;
+      const previousShift = findPreviousShiftForGroup(sequenceHistory, employeeIds, date);
+      rotations = applyPreviousGroupRotation(rotations, employeeIds, previousShift, state.settings);
       const miniCandidate = closingPoolForMini(employeeIds, rotations, state.settings);
-      const result = calculateShift(employeeIds, rotations, state.settings, state.employees);
-      const missingMainHistory = Boolean(employeeIds.length && !rotations[groupKey(employeeIds)]);
+      const result = calculateShift(employeeIds, rotations, state.settings, state.employees, []);
+      const missingMainHistory = Boolean(sequenceEmployeeIds(employeeIds).length && !previousShift && !rotations[groupKey(employeeIds)]);
       const missingMiniHistory = Boolean(canMiniRotateGroup(miniCandidate, state.employees) && groupKey(miniCandidate) !== groupKey(employeeIds) && !rotations[groupKey(miniCandidate)]);
       const missingHistory = missingMainHistory || missingMiniHistory;
-      if (employeeIds.length) rotations = advanceRotation(rotations, employeeIds);
+      if (result.order.length) rotations = advanceRotation(rotations, employeeIds);
       if (shouldAdvanceMini(result)) rotations = advanceRotation(rotations, result.miniOrder);
-      return {
+      sequenceHistory.push({ id: `preview-${day}`, date, day, employeeIds, ...result, status: employeeIds.length ? 'Generado' : 'Cancelado' });
+      preview.push({
         id: `preview-${day}`,
         date,
         day,
         employeeIds,
+        freeWeekendEmployeeId,
+        morningIds: slots.morning,
+        freeIds: slots.free,
         missingHistory,
-        result
-      };
-    });
+        result,
+        previousShift
+      });
+    }
+    return preview;
   })();
 
   function persist(updater) {
@@ -711,15 +1209,10 @@ export default function SecuenciaCierre() {
     });
   }
 
-  function toggleSelection(day, employeeId) {
-    setWeekendSelection(prev => {
-      const current = prev[day] || [];
-      const exists = current.includes(employeeId);
-      return {
-        ...prev,
-        [day]: exists ? current.filter(id => id !== employeeId) : [...current, employeeId]
-      };
-    });
+  function toggleGenerationSlot(item, slot, employeeId) {
+    const current = slot === 'morning' ? item.morningIds : item.employeeIds;
+    const next = current.includes(employeeId) ? current.filter(id => id !== employeeId) : [...current, employeeId];
+    setGenerationOverrides(prev => ({ ...prev, [item.date]: { ...prev[item.date], [slot]: next } }));
   }
 
   function toggleTemplate(day, employeeId) {
@@ -736,10 +1229,13 @@ export default function SecuenciaCierre() {
 
   function generateWeekend() {
     let rotations = { ...state.rotations };
+    const sequenceHistory = state.schedules.filter(shift => shift.date < generationStart);
     const shifts = [];
     const generatedAt = Date.now();
 
     for (const item of weekendPreview) {
+      const previousShift = findPreviousShiftForGroup(sequenceHistory, item.employeeIds, item.date);
+      rotations = applyPreviousGroupRotation(rotations, item.employeeIds, previousShift, state.settings);
       rotations = requestMissingRotation(rotations, item.employeeIds, state.employees, item.date, item.day);
       if (!rotations) return;
       const miniCandidate = closingPoolForMini(item.employeeIds, rotations, state.settings);
@@ -747,7 +1243,7 @@ export default function SecuenciaCierre() {
         rotations = requestMissingRotation(rotations, miniCandidate, state.employees, item.date, `${item.day} mini rotacion`);
         if (!rotations) return;
       }
-      const result = calculateShift(item.employeeIds, rotations, state.settings, state.employees);
+       const result = calculateShift(item.employeeIds, rotations, state.settings, state.employees, []);
       shifts.push({
         id: `shift-${item.date}-${item.day}-${generatedAt}`,
         date: item.date,
@@ -755,30 +1251,48 @@ export default function SecuenciaCierre() {
         startTime: FIXED_START_TIME,
         endTime: FIXED_END_TIME,
         firstExitTime: state.settings.firstExitTime,
+        shifts: {
+          morning: item.morningIds,
+          middle: [],
+          night: item.employeeIds
+        },
         employeeIds: item.employeeIds,
+        freeEmployeeIds: item.freeIds,
         order: result.order,
         primaryOrder: result.primaryOrder,
         miniOrder: result.miniOrder,
         groupKey: result.groupKey,
         miniKey: result.miniKey,
         closerId: result.closerId,
-        status: item.employeeIds.length ? 'Generado' : 'Cancelado',
+        status: item.employeeIds.length || item.morningIds.length ? 'Generado' : 'Cancelado',
         absenceType: item.employeeIds.length ? '' : 'Sin Secuencia',
         notes: '',
         reason: item.employeeIds.length ? result.reason : 'Sin Secuencia',
         completedAt: null
       });
-      if (item.employeeIds.length) rotations = advanceRotation(rotations, item.employeeIds);
+      sequenceHistory.push(shifts[shifts.length - 1]);
+      if (result.order.length) rotations = advanceRotation(rotations, item.employeeIds);
       if (shouldAdvanceMini(result)) rotations = advanceRotation(rotations, result.miniOrder);
     }
 
     persist(prev => {
       const otherSchedules = prev.schedules.filter(existing => !shifts.some(next => next.date === existing.date));
+      const mergedShifts = shifts.map(shift => {
+        const existing = prev.schedules.find(item => item.date === shift.date);
+        return {
+          ...shift,
+          shifts: {
+            ...normalizeShiftSlots(existing),
+            morning: shift.shifts.morning,
+            night: shift.employeeIds
+          }
+        };
+      });
       return {
         ...prev,
         rotations,
-        schedules: [...otherSchedules, ...shifts].sort((a, b) => a.date.localeCompare(b.date)),
-        logs: [buildLog('weekend.generated', { weekStart: generationStart, shifts }), ...prev.logs]
+        schedules: [...otherSchedules, ...mergedShifts].sort((a, b) => a.date.localeCompare(b.date)),
+        logs: [buildLog('weekend.generated', { weekStart: generationStart, shifts: mergedShifts }), ...prev.logs]
       };
     });
     setActiveTab('calendario');
@@ -789,6 +1303,35 @@ export default function SecuenciaCierre() {
     setActiveTab('calendario');
   }
 
+  function generateWeekendFreeAssignment() {
+    persist(prev => {
+      const assignment = calculateWeekendFree({ ...prev.weekendFree, vacations: [...prev.weekendFree.vacations, ...calendarVacations.filter(v => ['APPROVED', 'HISTORICAL'].includes(v.status)).map(v => ({ ...v, status: 'CONFIRMED' }))] }, prev.employees, weekendFreeStart);
+      const existing = assignmentForWeekend(prev.weekendFree.assignments, assignment.weekendStartDate);
+      if (existing || assignment.status === 'PENDING') return prev;
+
+      const rotationOrder = prev.weekendFree.rotationOrder || [];
+      const currentPointer = Number(prev.weekendFree.rotationPointer) || 0;
+      const shouldAdvance = Boolean(assignment.employeeId) ||
+        (assignment.status === 'BLOCKED' && prev.weekendFree.policy?.blockedWeekendConsumesRotationTurn);
+      const nextPointer = rotationOrder.length && shouldAdvance ? (currentPointer + 1) % rotationOrder.length : currentPointer;
+      const blockedDates = new Set([assignment.weekendStartDate, assignment.weekendEndDate]);
+      const nextSchedules = assignment.employeeId
+        ? prev.schedules.map(shift => blockedDates.has(shift.date) ? removeEmployeeFromAllSlots(shift, assignment.employeeId) : shift)
+        : prev.schedules;
+
+      return {
+        ...prev,
+        schedules: nextSchedules,
+        weekendFree: {
+          ...prev.weekendFree,
+          rotationPointer: nextPointer,
+          assignments: [...prev.weekendFree.assignments, assignment].sort((a, b) => String(a.weekendStartDate).localeCompare(String(b.weekendStartDate)))
+        },
+        logs: [buildLog('weekend_free.generated', assignment), ...prev.logs]
+      };
+    });
+  }
+
   function addEmployee() {
     const name = newEmployeeName.trim();
     if (!name) return;
@@ -796,7 +1339,7 @@ export default function SecuenciaCierre() {
       ...prev,
       employees: [
         ...prev.employees,
-        { id: `emp-${Date.now()}`, name, canCloseAlone: true, canMiniRotate: true, level: 'Semi Senior', active: true }
+        { id: `emp-${Date.now()}`, name, canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: false }
       ],
       logs: [buildLog('employee.created', { name }), ...prev.logs]
     }));
@@ -816,7 +1359,7 @@ export default function SecuenciaCierre() {
     if (!name) return;
     setEmployeeDrafts(prev => [
       ...prev,
-      { id: `emp-${Date.now()}`, name, canCloseAlone: true, canMiniRotate: true, level: 'Semi Senior', active: true }
+      { id: `emp-${Date.now()}`, name, canCloseAlone: false, canMiniRotate: false, level: 'Junior', active: true, participatesInNight: false, participatesInWeekendFree: false }
     ]);
     setNewEmployeeName('');
     setEmployeeDraftError('');
@@ -875,20 +1418,112 @@ export default function SecuenciaCierre() {
     }));
   }
 
-  function startEditShift(shift) {
-    setEditShiftId(shift.id);
-    setEditOrder(shift.order?.length ? shift.order : shift.employeeIds);
-    setEditError('');
+  function selectOrCreateShift(date) {
+    const existing = state.schedules.find(shift => shift.date === date);
+    if (existing) {
+      setSelectedShiftId(existing.id);
+      cancelEditShift();
+      return;
+    }
+
+    const id = `shift-${date}-${dayNameFromDate(date)}-${Date.now()}`;
+    const draft = {
+      id,
+      date,
+      day: dayNameFromDate(date),
+      startTime: FIXED_START_TIME,
+      endTime: FIXED_END_TIME,
+      firstExitTime: state.settings.firstExitTime,
+      shifts: { morning: [], middle: [], night: [] },
+      employeeIds: [],
+      freeEmployeeIds: [],
+      order: [],
+      primaryOrder: [],
+      miniOrder: [],
+      groupKey: '',
+      miniKey: '',
+      closerId: '',
+      status: 'Pendiente',
+      absenceType: 'Sin Secuencia',
+      notes: '',
+      reason: 'Pendiente de definir',
+      completedAt: null,
+      morningOnlyIds: []
+    };
+
+    persist(prev => ({
+      ...prev,
+      schedules: [...prev.schedules, draft].sort((a, b) => a.date.localeCompare(b.date)),
+      logs: [buildLog('shift.draft_created', { id, date }), ...prev.logs]
+    }));
+    setSelectedShiftId(id);
+    cancelEditShift();
   }
 
-  function cancelEditShift() {
-    setEditShiftId('');
-    setEditOrder([]);
-    setEditError('');
+  function toggleShiftSlot(shiftId, slot, employeeId) {
+    persist(prev => ({
+      ...prev,
+      schedules: prev.schedules.map(shift => {
+        if (shift.id !== shiftId) return shift;
+        const current = shiftSlotIds(shift, slot);
+        const nextIds = current.includes(employeeId)
+          ? current.filter(id => id !== employeeId)
+          : [...current, employeeId];
+        const slotPatch = withShiftSlot(shift, slot, nextIds);
+        if (slot !== 'night') {
+          return { ...shift, ...slotPatch, status: 'Modificado' };
+        }
+
+        const result = calculateShiftFromHistory({ ...shift, ...slotPatch }, prev.schedules, prev.rotations, prev.settings, prev.employees);
+        return {
+          ...shift,
+          ...slotPatch,
+          order: result.order,
+          primaryOrder: result.primaryOrder,
+          miniOrder: result.miniOrder,
+          groupKey: result.groupKey,
+          miniKey: result.miniKey,
+          closerId: result.closerId,
+          reason: result.reason,
+          status: slotPatch.employeeIds.length ? 'Modificado' : 'Cancelado',
+          absenceType: slotPatch.employeeIds.length ? shift.absenceType || '' : 'Sin Secuencia'
+        };
+      }),
+      logs: [buildLog('shift.slot_updated', { id: shiftId, slot, employeeId }), ...prev.logs]
+    }));
   }
+
+   function startEditShift(shift) {
+     const order = sequenceEmployeeIds(shift.order?.length ? shift.order : shift.employeeIds);
+     setEditShiftId(shift.id);
+     setEditOrder(order);
+     setEditCloserId(shift.closerId || order[order.length - 1] || '');
+     setEditIsUnofficial(Boolean(shift.excludeFromFutureCalculations));
+     setMorningOnlyDraft(shift.morningOnlyIds || []);
+     setEditError('');
+   }
+
+   function cancelEditShift() {
+     setEditShiftId('');
+     setEditOrder([]);
+     setEditCloserId('');
+     setEditIsUnofficial(false);
+     setMorningOnlyDraft([]);
+     setEditError('');
+   }
 
   function changeEditOrder(index, employeeId) {
+    if (editOrder[index] === editCloserId) {
+      setEditCloserId(employeeId);
+    }
     setEditOrder(prev => prev.map((id, i) => i === index ? employeeId : id));
+  }
+
+  function addEditEmployee(employeeId) {
+    if (!sequenceEmployeeIds([employeeId]).length) return;
+    setEditOrder(prev => prev.includes(employeeId) ? prev : [...prev, employeeId]);
+    if (!editCloserId) setEditCloserId(employeeId);
+    setEditError('');
   }
 
   function moveEditOrder(index, direction) {
@@ -903,15 +1538,48 @@ export default function SecuenciaCierre() {
 
   function removeEditEmployee(index) {
     setEditOrder(prev => {
-      if (prev.length <= 1) return prev;
-      return prev.filter((_, i) => i !== index);
+      const employeeId = prev[index];
+      const next = prev.filter((_, i) => i !== index);
+      if (employeeId === editCloserId) {
+        setEditCloserId(next[next.length - 1] || '');
+      }
+      setMorningOnlyDraft(current => current.filter(id => id !== employeeId));
+      return next;
     });
     setEditError('');
   }
 
+  function saveEmptyShift() {
+    persist(prev => {
+      const selected = prev.schedules.find(shift => shift.id === editShiftId);
+      if (!selected) return prev;
+      const emptyPatch = buildManualShiftPatch([], prev.employees, prev.settings);
+      return {
+        ...prev,
+        schedules: prev.schedules.map(shift => (
+          shift.id === selected.id
+            ? {
+              ...shift,
+              ...emptyPatch,
+              shifts: { ...normalizeShiftSlots(shift), night: [] },
+              notes: [shift.notes, 'Editado manualmente'].filter(Boolean).join(' | ')
+            }
+            : shift
+        )),
+        logs: [buildLog('shift.manual_day_updated', { id: selected.id, order: [], closerId: '' }), ...prev.logs]
+      };
+    });
+    cancelEditShift();
+  }
+
   function validateEditOrder() {
-    if (!editOrder.length) return 'La secuencia no puede quedar vacia.';
+    if (sequenceEmployeeIds(editOrder).length !== editOrder.length) return 'Ruben, Juan Carlos y Jose no participan en secuencias.';
+    if (!editOrder.length) return '';
     if (new Set(editOrder).size !== editOrder.length) return 'No repitas empleados en la misma secuencia.';
+    if (editOrder.length === 1 && !state.employees.find(employee => employee.id === editOrder[0])?.canCloseAlone) {
+      return `${nameMap[editOrder[0]] || editOrder[0]} no puede cerrar solo.`;
+    }
+    if (!editCloserId || !editOrder.includes(editCloserId)) return 'Selecciona quien cierra dentro de la secuencia.';
     return '';
   }
 
@@ -922,22 +1590,44 @@ export default function SecuenciaCierre() {
       return;
     }
 
+    const effectiveScope = editIsUnofficial ? 'day' : scope;
     persist(prev => {
       const selected = prev.schedules.find(shift => shift.id === editShiftId);
       if (!selected) return prev;
-      let rotations = setRotationFromSequence(prev.rotations, editOrder, editOrder, selected.date);
-      const manualPatch = buildManualShiftPatch(editOrder, prev.employees, prev.settings);
+      let rotations = effectiveScope === 'week'
+        ? setRotationFromSequence(prev.rotations, editOrder, editOrder, selected.date)
+        : prev.rotations;
+      const manualPatch = buildManualShiftPatch(
+        editOrder,
+        prev.employees,
+        prev.settings,
+        editCloserId,
+        editIsUnofficial ? 'Secuencia no oficial: no afecta calculos posteriores' : 'Secuencia editada manualmente'
+      );
       const selectedWeekStart = weekStartIso(selected.date);
-      const nextSchedules = prev.schedules.map(shift => {
+      const sequenceHistory = prev.schedules.filter(shift => shift.date < selected.date);
+      const nextSchedules = [...prev.schedules].sort((a, b) => a.date.localeCompare(b.date)).map(shift => {
         if (shift.id === selected.id) {
-          return { ...shift, ...manualPatch, notes: [shift.notes, 'Editado manualmente'].filter(Boolean).join(' | ') };
+          const updated = {
+            ...shift,
+            ...manualPatch,
+            employeeIds: [...manualPatch.employeeIds, ...shiftSlotIds(shift, 'night').filter(id => !sequenceEmployeeIds([id]).length)],
+            shifts: { ...normalizeShiftSlots(shift), night: [...manualPatch.employeeIds, ...shiftSlotIds(shift, 'night').filter(id => !sequenceEmployeeIds([id]).length)] },
+            excludeFromFutureCalculations: editIsUnofficial,
+            notes: [shift.notes, 'Editado manualmente'].filter(Boolean).join(' | ')
+          };
+          sequenceHistory.push(updated);
+          return updated;
         }
-        if (scope !== 'week' || weekStartIso(shift.date) !== selectedWeekStart || shift.date <= selected.date) {
+        if (effectiveScope !== 'week' || weekStartIso(shift.date) !== selectedWeekStart || shift.date <= selected.date) {
           return shift;
         }
-        const result = calculateShift(shift.employeeIds, rotations, prev.settings, prev.employees);
+        const previousShift = findPreviousShiftForGroup(sequenceHistory, shift.employeeIds, shift.date, shift.morningOnlyIds || []);
+        rotations = applyPreviousGroupRotation(rotations, shift.employeeIds, previousShift, prev.settings, shift.morningOnlyIds || []);
+        const result = calculateShift(shift.employeeIds, rotations, prev.settings, prev.employees, shift.morningOnlyIds || []);
         rotations = advanceRotation(rotations, result.order);
         if (shouldAdvanceMini(result)) rotations = advanceRotation(rotations, result.miniOrder);
+        sequenceHistory.push({ ...shift, ...result });
         return {
           ...shift,
           order: result.order,
@@ -954,7 +1644,10 @@ export default function SecuenciaCierre() {
         ...prev,
         rotations,
         schedules: nextSchedules,
-        logs: [buildLog(scope === 'week' ? 'shift.manual_week_recalculated' : 'shift.manual_day_updated', { id: selected.id, order: editOrder }), ...prev.logs]
+        logs: [buildLog(
+          editIsUnofficial ? 'shift.unofficial_saved' : effectiveScope === 'week' ? 'shift.manual_week_recalculated' : 'shift.manual_day_updated',
+          { id: selected.id, order: editOrder, closerId: editCloserId }
+        ), ...prev.logs]
       };
     });
     cancelEditShift();
@@ -965,7 +1658,7 @@ export default function SecuenciaCierre() {
       ...prev,
       schedules: prev.schedules.map(shift => {
         if (shift.id !== id) return shift;
-        const result = calculateShift(shift.employeeIds, prev.rotations, prev.settings, prev.employees);
+        const result = calculateShiftFromHistory(shift, prev.schedules, prev.rotations, prev.settings, prev.employees);
         return {
           ...shift,
           order: result.order,
@@ -986,8 +1679,12 @@ export default function SecuenciaCierre() {
     persist(prev => {
       const shift = prev.schedules.find(item => item.id === id);
       if (!shift || shift.status === 'Completado') return prev;
-      let rotations = advanceRotation(prev.rotations, shift.employeeIds);
-      if (shouldAdvanceMini(shift)) rotations = advanceRotation(rotations, shift.miniOrder);
+      const effectiveIds = shift.employeeIds.filter(eid => !(shift.morningOnlyIds || []).includes(eid));
+      let rotations = prev.rotations;
+      if (!shift.excludeFromFutureCalculations && shift.order?.length) {
+        rotations = advanceRotation(rotations, effectiveIds);
+        if (shouldAdvanceMini(shift)) rotations = advanceRotation(rotations, shift.miniOrder);
+      }
       return {
         ...prev,
         rotations,
@@ -997,18 +1694,66 @@ export default function SecuenciaCierre() {
     });
   }
 
-  function moveShift(info) {
-    const nextDate = info.event.startStr;
-    updateShift(info.event.id, { date: nextDate, day: dayNameFromDate(nextDate) });
-  }
+   function applyMorningChange(shiftId) {
+     persist(prev => {
+       const target = prev.schedules.find(s => s.id === shiftId);
+       if (!target) return prev;
+        const morningOnly = [...new Set(morningOnlyDraft)];
+       let rotations = { ...prev.rotations };
+        const sequenceHistory = prev.schedules.filter(shift => shift.date < target.date);
+        const nextSchedules = [...prev.schedules].sort((a, b) => a.date.localeCompare(b.date)).map(shift => {
+          if (shift.date < target.date) return shift;
+          const shiftMorningOnly = shift.id === shiftId ? morningOnly : (shift.morningOnlyIds || []);
+          if (shift.excludeFromFutureCalculations) {
+            const updated = { ...shift, morningOnlyIds: shiftMorningOnly };
+            sequenceHistory.push(updated);
+            return updated;
+          }
+          const effectiveIds = shift.employeeIds.filter(eid => !shiftMorningOnly.includes(eid));
+          const previousShift = findPreviousShiftForGroup(sequenceHistory, shift.employeeIds, shift.date, shiftMorningOnly);
+          rotations = applyPreviousGroupRotation(rotations, shift.employeeIds, previousShift, shift.settings || prev.settings, shiftMorningOnly);
+          const result = calculateShift(shift.employeeIds, rotations, shift.settings || prev.settings, prev.employees, shiftMorningOnly);
+          sequenceHistory.push({ ...shift, ...result, morningOnlyIds: shiftMorningOnly });
+         if (result.order.length) rotations = advanceRotation(rotations, effectiveIds);
+         if (result.miniKey && result.miniKey !== result.groupKey && result.miniOrder?.length > 1) {
+           rotations = advanceRotation(rotations, result.miniOrder);
+         }
+         return {
+           ...shift,
+            morningOnlyIds: shiftMorningOnly,
+           order: result.order,
+           primaryOrder: result.primaryOrder,
+           miniOrder: result.miniOrder,
+           groupKey: result.groupKey,
+           miniKey: result.miniKey,
+           closerId: result.closerId,
+           reason: 'Recalculado por cambio de turno mañana',
+           status: 'Modificado'
+         };
+       });
+       return {
+         ...prev,
+         rotations,
+         schedules: nextSchedules,
+         logs: [buildLog('shift.manual_week_recalculated', { id: shiftId, morningOnlyIds: morningOnly }), ...prev.logs]
+       };
+     });
+     setMorningOnlyDraft([]);
+     setActiveTab('calendario');
+   }
+
+   function moveShift(info) {
+     const nextDate = info.event.startStr;
+     updateShift(info.event.id, { date: nextDate, day: dayNameFromDate(nextDate) });
+   }
 
   function runSimulation() {
     let rotations = { ...state.rotations };
     const rows = [];
     for (let i = 1; i <= Number(simCount); i++) {
-      const result = calculateShift(simSelection, rotations, state.settings, state.employees);
+       const result = calculateShift(simSelection, rotations, state.settings, state.employees, []);
       rows.push({ n: i, ...result });
-      rotations = advanceRotation(rotations, simSelection);
+      if (result.order.length) rotations = advanceRotation(rotations, simSelection);
       if (shouldAdvanceMini(result)) rotations = advanceRotation(rotations, result.miniOrder);
     }
     return rows;
@@ -1023,10 +1768,18 @@ export default function SecuenciaCierre() {
       last: 0,
       closed: 0,
       beforeClose: 0,
+      morning: 0,
+      middle: 0,
+      night: 0,
+      fullWeekendFree: 0,
       absences: 0
     }]));
 
     state.schedules.forEach(shift => {
+      const slots = normalizeShiftSlots(shift);
+      slots.morning.forEach(id => { if (base[id]) base[id].morning += 1; });
+      slots.middle.forEach(id => { if (base[id]) base[id].middle += 1; });
+      slots.night.forEach(id => { if (base[id]) base[id].night += 1; });
       if (shift.absenceType) {
         shift.employeeIds.forEach(id => { if (base[id]) base[id].absences += 1; });
       }
@@ -1035,29 +1788,23 @@ export default function SecuenciaCierre() {
         if (index === 0) base[id].first += 1;
         if (index === 1) base[id].second += 1;
         if (index === 2) base[id].third += 1;
-        if (index === shift.order.length - 1) {
-          base[id].last += 1;
+        if (index === shift.order.length - 1) base[id].last += 1;
+        if (id === shift.closerId) {
           base[id].closed += 1;
         } else {
           base[id].beforeClose += 1;
         }
       });
     });
+    (state.weekendFree.assignments || []).forEach(assignment => {
+      if (assignment.assignmentType === 'FULL_WEEKEND' && assignment.status === 'CONFIRMED' && base[assignment.employeeId]) {
+        base[assignment.employeeId].fullWeekendFree += 1;
+      }
+    });
     return Object.values(base);
-  }, [state.employees, state.schedules]);
+  }, [state.employees, state.schedules, state.weekendFree.assignments]);
 
   const simulation = runSimulation();
-
-  function submitAccess(e) {
-    e.preventDefault();
-    if (accessPassword === ACCESS_PASSWORD) {
-      setAccessGranted(true);
-      setAccessError('');
-      setAccessPassword('');
-      return;
-    }
-    setAccessError('Clave incorrecta');
-  }
 
   function submitStatsAccess(e) {
     e.preventDefault();
@@ -1070,42 +1817,6 @@ export default function SecuenciaCierre() {
     setStatsError('Clave incorrecta');
   }
 
-  if (!accessGranted) {
-    return (
-      <div className="fade-in">
-        <div className="page-header">
-          <div>
-            <h2 className="page-title">Secuencia de Cierre</h2>
-            <p className="page-subtitle">Introduce la clave para acceder a este modulo.</p>
-          </div>
-        </div>
-
-        <div className="glass-panel" style={{ maxWidth: '420px', margin: '0 auto' }}>
-          <form onSubmit={submitAccess}>
-            <div className="form-group">
-              <label className="form-label">Clave de acceso</label>
-              <input
-                className="form-input"
-                type="password"
-                value={accessPassword}
-                onChange={e => setAccessPassword(e.target.value)}
-                autoFocus
-                required
-              />
-            </div>
-            {accessError && (
-              <div className="badge badge-error" style={{ width: '100%', justifyContent: 'center', marginBottom: '1rem' }}>
-                {accessError}
-              </div>
-            )}
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-              Entrar
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="fade-in">
@@ -1116,14 +1827,14 @@ export default function SecuenciaCierre() {
         </div>
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <span className="badge badge-review" style={{ alignSelf: 'center' }}>{syncStatus}</span>
-          {['generador', 'calendario', 'empleados', 'plantillas', 'simulador', 'estadisticas', 'historial'].map(tab => (
+          {['generador', 'calendario', 'vacaciones', 'fines_libres', 'empleados', 'plantillas', 'simulador', 'estadisticas', 'historial'].map(tab => (
             <button
               key={tab}
               type="button"
               className={`filter-btn ${activeTab === tab ? 'active' : ''}`}
               onClick={() => setActiveTab(tab)}
             >
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+              {tab === 'fines_libres' ? 'Fines libres' : tab.charAt(0).toUpperCase() + tab.slice(1)}
             </button>
           ))}
         </div>
@@ -1145,22 +1856,32 @@ export default function SecuenciaCierre() {
                 Si eliges otro dia, se ajustara al viernes anterior para mantener correcta toda la semana.
               </div>
             </div>
-            {GENERATION_DAYS.map(day => (
-              <div key={day} style={{ marginTop: '1.25rem' }}>
-                <div className="form-label">{day}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem' }}>
-                  {activeEmployees.map(emp => (
-                    <label key={`${day}-${emp.id}`} className="filter-btn" style={{ justifyContent: 'flex-start', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={(weekendSelection[day] || []).includes(emp.id)}
-                        onChange={() => toggleSelection(day, emp.id)}
-                      />
-                      {emp.name}
-                    </label>
-                  ))}
+            <p style={{ color: 'var(--text-muted)' }}>Selecciona ma?ana y tarde/noche de viernes a domingo. Rub?n, Juan Carlos y Jos? pueden trabajar en ambos turnos, pero no participan en secuencias. De lunes a jueves se carga el horario habitual; abre un d?a para hacer un cambio. Las fechas ya guardadas conservan sus asignaciones.</p>
+            {weekendPreview.map(item => (
+              <details key={item.date} open={!weekdayDefaults[item.day]} style={{ marginTop: '1.25rem' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{item.day} ? {item.date}{weekdayDefaults[item.day] ? ' ? Cambiar horario' : ''}</summary>
+                <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>
+                  Ma?ana: {names(item.morningIds, nameMap).join(', ') || 'Sin asignar'}<br />
+                  Tarde/noche: {names(item.employeeIds, nameMap).join(', ') || 'Sin asignar'}<br />
+                  Libres: {names(item.freeIds, nameMap).join(', ') || 'Sin libres indicados'}
                 </div>
-              </div>
+                {['morning', 'night'].map(slot => (
+                  <div key={slot} style={{ marginTop: '0.75rem' }}>
+                    <div className="form-label">{slot === 'morning' ? shiftSlotLabel(SHIFT_SLOTS[0], item.day) : 'Tarde / Noche'}</div>
+                    <div className="closing-employee-options">
+                      {activeEmployees.map(emp => (
+                        <label key={emp.id} className="closing-employee-option">
+                          <input type="checkbox"
+                            checked={(slot === 'morning' ? item.morningIds : item.employeeIds).includes(emp.id)}
+                            disabled={state.weekendFree.assignments.some(a => a.employeeId === emp.id && ['CONFIRMED', 'PLANNED'].includes(a.status) && a.weekendStartDate <= item.date && a.weekendEndDate >= item.date)}
+                            onChange={() => toggleGenerationSlot(item, slot, emp.id)} />
+                          {emp.name}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </details>
             ))}
             <button type="button" className="btn btn-primary" style={{ width: '100%', marginTop: '1.5rem' }} onClick={generateWeekend}>
               Generar Semana
@@ -1176,7 +1897,14 @@ export default function SecuenciaCierre() {
                     <strong>{item.day} · {item.date}</strong>
                     <span className="badge badge-review">{item.result.groupKey || 'Sin grupo'}</span>
                   </div>
-                  <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>Personal: {names(item.employeeIds, nameMap).join(', ') || 'Ninguno'}</div>
+                  <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>Tarde/noche: {names(item.employeeIds, nameMap).join(', ') || 'Ninguno'}</div>
+                  <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>Ma?ana: {names(item.morningIds, nameMap).join(', ') || 'Sin asignar'}</div>
+                  <div style={{ marginTop: '0.5rem', color: 'var(--text-muted)' }}>Libres: {names(item.freeIds, nameMap).join(', ') || 'Sin libres indicados'}</div>
+                  {item.previousShift && (
+                    <div className="badge badge-review" style={{ marginTop: '0.5rem', display: 'block', textAlign: 'left' }}>
+                      Sigue a {item.previousShift.day} {item.previousShift.date}: {names(effectiveShiftIds(item.previousShift), nameMap).join(' → ') || '-'} · Cierra: {nameMap[item.previousShift.closerId] || '-'}
+                    </div>
+                  )}
                   <div style={{ marginTop: '0.5rem' }}>Orden final: <strong>{item.result.order.map(employeeId => displayEmployeeWithDeparture(employeeId, nameMap, item.result, state.employees)).join(' → ') || '-'}</strong></div>
                   <div style={{ marginTop: '0.4rem', color: 'var(--color-ok)' }}>Cierra: {displayEmployeeWithDeparture(item.result.closerId, nameMap, item.result, state.employees) || '-'}</div>
                   <div style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>{item.result.reason}</div>
@@ -1192,8 +1920,10 @@ export default function SecuenciaCierre() {
         </div>
       )}
 
+      {activeTab === 'vacaciones' && <CalendarioVacaciones employees={state.employees} />}
+
       {activeTab === 'calendario' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(640px, 1.55fr) minmax(280px, 0.55fr)', gap: '1.5rem' }}>
+        <div className="closing-calendar-layout" style={{ display: 'grid', gridTemplateColumns: 'minmax(640px, 1.55fr) minmax(280px, 0.55fr)', gap: '1.5rem' }}>
           <div className="glass-panel">
             <h3 style={{ marginBottom: '1rem' }}>Calendario de turnos</h3>
             <div className="closing-calendar">
@@ -1208,15 +1938,38 @@ export default function SecuenciaCierre() {
                 events={calendarEvents}
                 editable
                 eventDrop={moveShift}
+                dateClick={(info) => selectOrCreateShift(info.dateStr)}
                 eventClick={(info) => {
+                  if (info.event.extendedProps.eventType === 'weekend-free') {
+                    setActiveTab('fines_libres');
+                    cancelEditShift();
+                    return;
+                  }
                   setSelectedShiftId(info.event.id);
                   cancelEditShift();
                 }}
                 eventContent={(info) => {
                   const props = info.event.extendedProps;
+                  if (props.eventType === 'weekend-free') {
+                    return (
+                      <div className="closing-calendar-event">
+                        <div className="closing-calendar-day">{info.event.title}</div>
+                        <div className="closing-calendar-name">{props.employee}</div>
+                      </div>
+                    );
+                  }
                   return (
                     <div className="closing-calendar-event">
                       <div className="closing-calendar-day">{props.day}</div>
+                      {props.excludeFromFutureCalculations && (
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase' }}>No oficial</div>
+                      )}
+                      {(props.shifts?.morning || []).length > 0 && (
+                        <div className="closing-calendar-name">Dia: {names(props.shifts.morning, nameMap).join(', ')}</div>
+                      )}
+                      {(props.shifts?.middle || []).length > 0 && (
+                        <div className="closing-calendar-name">Intermedio: {names(props.shifts.middle, nameMap).join(', ')}</div>
+                      )}
                       {(props.order || []).map(employeeId => (
                         <div
                           key={employeeId}
@@ -1232,7 +1985,9 @@ export default function SecuenciaCierre() {
                 locale="es"
                 buttonText={{ today: 'Hoy', month: 'Mes', week: 'Semana', day: 'Agenda' }}
                 eventDidMount={(info) => {
-                  info.el.title = `Estado: ${info.event.extendedProps.status}\nCierra: ${info.event.extendedProps.closer}`;
+                  info.el.title = info.event.extendedProps.eventType === 'weekend-free'
+                    ? `Estado: ${info.event.extendedProps.status}\nLibre: ${info.event.extendedProps.employee}`
+                    : `${info.event.extendedProps.excludeFromFutureCalculations ? 'Secuencia no oficial: no afecta calculos futuros\n' : ''}Estado: ${info.event.extendedProps.status}\nCierra: ${info.event.extendedProps.closer}`;
                 }}
               />
               {state.schedules.length === 0 && <div className="badge badge-review" style={{ marginTop: '1rem' }}>No hay turnos generados.</div>}
@@ -1242,11 +1997,32 @@ export default function SecuenciaCierre() {
           <div className="glass-panel">
             <h3 style={{ marginBottom: '1rem' }}>Detalle del dia</h3>
             {!selectedShift ? (
-              <p style={{ color: 'var(--text-muted)' }}>Selecciona un turno del calendario.</p>
+              <p style={{ color: 'var(--text-muted)' }}>Selecciona un turno o pulsa un dia vacio para crear y editar su secuencia.</p>
             ) : (
               <div style={{ display: 'grid', gap: '1rem' }}>
-                <div><strong>{selectedShift.day}</strong> · {selectedShift.date}</div>
-                <div>
+                 <div><strong>{selectedShift.day}</strong> · {selectedShift.date}</div>
+                 {selectedShift.excludeFromFutureCalculations && (
+                   <div className="badge badge-review">Secuencia no oficial: no afecta calculos futuros</div>
+                 )}
+                 <div className="result-card" style={{ textAlign: 'left' }}>
+                   <div className="form-label">Secuencia anterior usada para calcular este dia</div>
+                   {selectedPreviousShift ? (
+                     <>
+                       <div>{selectedPreviousShift.day} · {selectedPreviousShift.date}</div>
+                       <div className="closing-detail-list" style={{ marginTop: '0.45rem' }}>
+                         {effectiveShiftIds(selectedPreviousShift).map(employeeId => (
+                           <span key={`previous-${selectedPreviousShift.id}-${employeeId}`} className={employeeId === selectedPreviousShift.closerId ? 'closing-detail-closer' : ''}>
+                             {displayEmployeeWithDeparture(employeeId, nameMap, selectedPreviousShift, state.employees)}
+                           </span>
+                         ))}
+                       </div>
+                       <div style={{ marginTop: '0.45rem' }}>Cerraba: <strong>{nameMap[selectedPreviousShift.closerId] || '-'}</strong></div>
+                     </>
+                   ) : (
+                     <div style={{ color: 'var(--text-muted)' }}>No hay una secuencia anterior registrada para este grupo.</div>
+                   )}
+                 </div>
+                 <div>
                   <div className="form-label">Orden de Personal</div>
                   <div className="closing-detail-list">
                     {selectedShift.order.map(employeeId => (
@@ -1268,6 +2044,38 @@ export default function SecuenciaCierre() {
                 </div>
                 <div>Cierra: <strong className="closing-detail-closer" style={{ padding: '0.15rem 0.45rem', borderRadius: '6px' }}>{displayEmployeeWithDeparture(selectedShift.closerId, nameMap, selectedShift, state.employees) || '-'}</strong></div>
                 <div>Motivo: {selectedShift.reason}</div>
+                <div className="glass-panel" style={{ background: 'rgba(6,8,19,0.03)', padding: '1rem', borderRadius: '12px' }}>
+                  <strong>Turnos del dia</strong>
+                  <div style={{ display: 'grid', gap: '0.85rem', marginTop: '0.85rem' }}>
+                    {SHIFT_SLOTS.map(slot => {
+                      const slotEmployees = activeEmployees;
+                      const selectedIds = shiftSlotIds(selectedShift, slot.key);
+                      return (
+                        <div key={slot.key}>
+                          <div className="form-label">{shiftSlotLabel(slot, selectedShift.day)}</div>
+                          {statsAccessGranted ? (
+                            <div className="closing-employee-options">
+                              {slotEmployees.map(emp => (
+                                <label key={`${selectedShift.id}-${slot.key}-${emp.id}`} className="closing-employee-option">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedIds.includes(emp.id)}
+                                    onChange={() => toggleShiftSlot(selectedShift.id, slot.key, emp.id)}
+                                  />
+                                  {emp.name}
+                                </label>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="closing-detail-list">
+                              {selectedIds.length ? selectedIds.map(employeeId => <span key={`${slot.key}-${employeeId}`}>{nameMap[employeeId] || employeeId}</span>) : <span>-</span>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="glass-panel" style={{ background: 'rgba(6,8,19,0.03)', padding: '1rem', borderRadius: '12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', marginBottom: editShiftId === selectedShift.id ? '1rem' : 0 }}>
                     <strong>Editar secuencia</strong>
@@ -1299,7 +2107,7 @@ export default function SecuenciaCierre() {
                         <div key={`${employeeId}-${index}`} style={{ display: 'grid', gridTemplateColumns: '42px 1fr 40px 40px 90px', gap: '0.5rem', alignItems: 'center' }}>
                           <strong>#{index + 1}</strong>
                           <select className="form-input" value={employeeId} onChange={e => changeEditOrder(index, e.target.value)}>
-                            {selectedShift.employeeIds.map(id => <option key={id} value={id}>{nameMap[id] || id}</option>)}
+                            {activeNightEmployees.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
                           </select>
                           <button type="button" className="btn btn-secondary" onClick={() => moveEditOrder(index, -1)} style={{ padding: '0.45rem' }}>↑</button>
                           <button type="button" className="btn btn-secondary" onClick={() => moveEditOrder(index, 1)} style={{ padding: '0.45rem' }}>↓</button>
@@ -1307,18 +2115,80 @@ export default function SecuenciaCierre() {
                             type="button"
                             className="btn btn-danger"
                             onClick={() => removeEditEmployee(index)}
-                            disabled={editOrder.length <= 1}
                             style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
                           >
                             Eliminar
                           </button>
                         </div>
                       ))}
-                      {editError && <div className="badge badge-error">{editError}</div>}
-                      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                        <button type="button" className="btn btn-primary" onClick={() => saveManualOrder('day')}>Guardar solo este dia</button>
-                        <button type="button" className="btn btn-success" onClick={() => saveManualOrder('week')}>Guardar y recalcular semana</button>
+                      {!editOrder.length && (
+                        <div className="badge badge-review">Este dia quedara sin secuencia.</div>
+                      )}
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="form-label">Agregar a la secuencia</label>
+                        <select className="form-input" value="" onChange={e => {
+                          if (e.target.value) addEditEmployee(e.target.value);
+                        }}>
+                          <option value="">Selecciona un empleado</option>
+                          {activeNightEmployees.filter(emp => !editOrder.includes(emp.id)).map(emp => (
+                            <option key={emp.id} value={emp.id}>{emp.name}</option>
+                          ))}
+                        </select>
                       </div>
+                       <div className="form-group" style={{ margin: 0 }}>
+                         <label className="form-label">Cierra</label>
+                         <select className="form-input" value={editCloserId} onChange={e => setEditCloserId(e.target.value)} disabled={!editOrder.length}>
+                           <option value="">Selecciona quien cierra</option>
+                           {editOrder.map((employeeId, optionIndex) => (
+                             <option key={`${employeeId}-${optionIndex}`} value={employeeId}>{nameMap[employeeId] || employeeId}</option>
+                           ))}
+                         </select>
+                       </div>
+                       <label className="closing-employee-option" style={{ alignItems: 'flex-start' }}>
+                         <input
+                           type="checkbox"
+                           checked={editIsUnofficial}
+                           onChange={e => setEditIsUnofficial(e.target.checked)}
+                         />
+                         <span>
+                           <strong>Secuencia no oficial</strong>
+                           <span style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                             Se muestra en el calendario, pero no cambia ningun calculo posterior.
+                           </span>
+                         </span>
+                       </label>
+                       {editError && <div className="badge badge-error">{editError}</div>}
+                       <div className="glass-panel" style={{ background: 'rgba(6,8,19,0.03)', padding: '1rem', borderRadius: '12px' }}>
+                         <div className="form-label">Turno mañana</div>
+                         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>Marca los empleados que se trasladan a la mañana. Quedan excluidos de la secuencia de cierre.</p>
+                         <div style={{ display: 'grid', gap: '0.45rem' }}>
+                           {editOrder.map(employeeId => (
+                             <label key={employeeId} className="closing-employee-option">
+                               <input
+                                 type="checkbox"
+                                 checked={(morningOnlyDraft).includes(employeeId)}
+                                 onChange={e => {
+                                   const next = e.target.checked
+                                     ? [...morningOnlyDraft, employeeId]
+                                     : morningOnlyDraft.filter(id => id !== employeeId);
+                                   setMorningOnlyDraft(next);
+                                 }}
+                               />
+                               {nameMap[employeeId] || employeeId}
+                             </label>
+                           ))}
+                         </div>
+                         {morningOnlyDraft.length > 0 && (
+                           <button type="button" className="btn btn-primary" style={{ width: '100%', marginTop: '0.75rem' }} onClick={() => applyMorningChange(selectedShift.id)} disabled={editIsUnofficial} title={editIsUnofficial ? 'Una secuencia no oficial no recalcula dias posteriores.' : ''}>
+                             Guardar y recalcular desde aqui
+                           </button>
+                         )}
+                       </div>
+                       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                         <button type="button" className="btn btn-primary" onClick={() => saveManualOrder('day')}>Guardar solo este dia</button>
+                         <button type="button" className="btn btn-success" onClick={() => saveManualOrder('week')} disabled={editIsUnofficial} title={editIsUnofficial ? 'Una secuencia no oficial no recalcula la semana.' : ''}>Guardar y recalcular semana</button>
+                         <button type="button" className="btn btn-danger" onClick={saveEmptyShift}>Dejar dia vacio</button>
+                       </div>
                     </div>
                   ) : (
                     <p style={{ color: 'var(--text-muted)' }}>Desbloqueado. Puedes editar el orden de este dia.</p>
@@ -1330,23 +2200,97 @@ export default function SecuenciaCierre() {
                     {STATUS_OPTIONS.map(status => <option key={status}>{status}</option>)}
                   </select>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Ausencia / sustitucion</label>
-                  <select className="form-input" value={selectedShift.absenceType || ''} onChange={e => updateShift(selectedShift.id, { absenceType: e.target.value })}>
-                    <option value="">Ninguna</option>
-                    {ABSENCE_TYPES.map(type => <option key={type}>{type}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Notas</label>
-                  <textarea className="form-input" rows={3} value={selectedShift.notes || ''} onChange={e => updateShift(selectedShift.id, { notes: e.target.value })} />
-                </div>
+                 <div className="form-group">
+                   <label className="form-label">Ausencia / sustitucion</label>
+                   <select className="form-input" value={selectedShift.absenceType || ''} onChange={e => updateShift(selectedShift.id, { absenceType: e.target.value })}>
+                     <option value="">Ninguna</option>
+                     {ABSENCE_TYPES.map(type => <option key={type}>{type}</option>)}
+                   </select>
+                 </div>
+                  <div className="form-group">
+                    <label className="form-label">Notas</label>
+                    <textarea className="form-input" rows={3} value={selectedShift.notes || ''} onChange={e => updateShift(selectedShift.id, { notes: e.target.value })} />
+                  </div>
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-secondary" onClick={() => recalculateShift(selectedShift.id)}>Recalcular</button>
                   <button type="button" className="btn btn-success" onClick={() => completeShift(selectedShift.id)}>Marcar completado</button>
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'fines_libres' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(360px, 0.9fr) minmax(420px, 1.1fr)', gap: '1.5rem' }}>
+          <div className="glass-panel">
+            <h3 style={{ marginBottom: '1rem' }}>Calculo de fin de semana libre</h3>
+            <div className="form-group">
+              <label className="form-label">Sabado</label>
+              <input className="form-input" type="date" value={weekendFreeStart} onChange={e => setWeekendFreeStart(saturdayOnOrAfter(e.target.value))} />
+            </div>
+            <div className="result-card" style={{ textAlign: 'left', marginBottom: '1rem' }}>
+              <div><strong>{weekendFreePreview.weekendStartDate}</strong> a <strong>{weekendFreePreview.weekendEndDate}</strong></div>
+              <div style={{ marginTop: '0.45rem' }}>Resultado: <strong>{weekendFreePreview.employeeId ? nameMap[weekendFreePreview.employeeId] || weekendFreePreview.employeeId : weekendFreePreview.status}</strong></div>
+              <div style={{ marginTop: '0.45rem', color: 'var(--text-muted)' }}>Motivo: {weekendFreePreview.reason}</div>
+              {weekendFreePreview.notes && <div style={{ marginTop: '0.45rem', color: 'var(--text-muted)' }}>{weekendFreePreview.notes}</div>}
+            </div>
+            {!statsAccessGranted ? (
+              <form onSubmit={submitStatsAccess} style={{ display: 'grid', gap: '0.75rem' }}>
+                <p style={{ color: 'var(--text-muted)' }}>Introduce la clave privada para guardar fines libres.</p>
+                <input className="form-input" type="password" value={statsPassword} onChange={e => setStatsPassword(e.target.value)} required />
+                {statsError && <div className="badge badge-error">{statsError}</div>}
+                <button type="submit" className="btn btn-primary">Desbloquear</button>
+              </form>
+            ) : (
+              <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={generateWeekendFreeAssignment}>
+                Guardar fin de semana libre
+              </button>
+            )}
+
+            <h3 style={{ margin: '1.5rem 0 1rem' }}>Rotacion activa</h3>
+            <div style={{ display: 'grid', gap: '0.5rem' }}>
+              {(state.weekendFree.rotationOrder || []).map((employeeId, index) => (
+                <div key={employeeId} className="result-card" style={{ display: 'flex', justifyContent: 'space-between', textAlign: 'left' }}>
+                  <span>{index + 1}. {nameMap[employeeId] || employeeId}</span>
+                  {index === state.weekendFree.rotationPointer && <span className="badge badge-ok">Siguiente</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="glass-panel">
+            <h3 style={{ marginBottom: '1rem' }}>Historial y bloqueos</h3>
+            <div style={{ overflowX: 'auto', marginBottom: '1.25rem' }}>
+              <table className="mapping-table">
+                <thead>
+                  <tr>
+                    <th>Empleado</th>
+                    <th>FDS completos</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeWeekendFreeEmployees.map(emp => (
+                    <tr key={emp.id}>
+                      <td>{emp.weekendAlias || emp.name}</td>
+                      <td>{weekendFreeCounts[emp.id] || 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ display: 'grid', gap: '0.75rem', maxHeight: '420px', overflowY: 'auto' }}>
+              {(state.weekendFree.assignments || []).slice().sort((a, b) => String(b.weekendStartDate).localeCompare(String(a.weekendStartDate))).map(assignment => (
+                <div key={assignment.id} className="result-card" style={{ textAlign: 'left' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}>
+                    <strong>{assignment.weekendStartDate} - {assignment.weekendEndDate}</strong>
+                    <span className="badge badge-review">{assignment.status}</span>
+                  </div>
+                  <div style={{ marginTop: '0.45rem' }}>{nameMap[assignment.employeeId] || '-'}</div>
+                  <div style={{ marginTop: '0.35rem', color: 'var(--text-muted)' }}>{assignment.assignmentType} · {assignment.notes || assignment.reason}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1396,13 +2340,15 @@ export default function SecuenciaCierre() {
               )}
               <div style={{ display: 'grid', gap: '0.75rem' }}>
                 {employeeDrafts.map(emp => (
-                  <div key={emp.id} className="result-card" style={{ display: 'grid', gridTemplateColumns: '1fr 150px 150px 150px 110px', gap: '0.75rem', alignItems: 'center', textAlign: 'left' }}>
+                  <div key={emp.id} className="result-card" style={{ display: 'grid', gridTemplateColumns: '1fr 140px 120px 130px 105px 105px 105px', gap: '0.75rem', alignItems: 'center', textAlign: 'left' }}>
                     <input className="form-input" value={emp.name} onChange={e => updateEmployeeDraft(emp.id, { name: e.target.value })} />
                     <select className="form-input" value={emp.level} onChange={e => updateEmployeeDraft(emp.id, { level: e.target.value })}>
                       <option>Junior</option>
                       <option>Semi Senior</option>
                       <option>Senior</option>
                     </select>
+                    <label><input type="checkbox" checked={emp.participatesInNight} onChange={e => updateEmployeeDraft(emp.id, { participatesInNight: e.target.checked })} /> Noche</label>
+                    <label><input type="checkbox" checked={emp.participatesInWeekendFree} onChange={e => updateEmployeeDraft(emp.id, { participatesInWeekendFree: e.target.checked })} /> FDS libre</label>
                     <label><input type="checkbox" checked={emp.canCloseAlone} onChange={e => updateEmployeeDraft(emp.id, { canCloseAlone: e.target.checked })} /> Cierra solo</label>
                     <label title={!emp.canCloseAlone ? 'Si no cierra solo, no participa en mini secuencia.' : ''}>
                       <input
@@ -1428,8 +2374,8 @@ export default function SecuenciaCierre() {
             {DAYS.slice(0, 4).map(day => (
               <div key={day} style={{ marginBottom: '1rem' }}>
                 <div className="form-label">{day}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem' }}>
-                  {activeEmployees.map(emp => (
+                <div className="closing-employee-options">
+                  {activeNightEmployees.map(emp => (
                     <label key={`${day}-${emp.id}`} className="filter-btn" style={{ justifyContent: 'flex-start' }}>
                       <input type="checkbox" checked={(state.templates[day] || []).includes(emp.id)} onChange={() => toggleTemplate(day, emp.id)} />
                       {emp.name}
@@ -1443,16 +2389,8 @@ export default function SecuenciaCierre() {
             <h3 style={{ marginBottom: '1rem' }}>Configuracion</h3>
             <div className="form-group">
               <label className="form-label">Tipo de secuencia</label>
-              <label className="filter-btn" style={{ justifyContent: 'flex-start' }}>
-                <input
-                  type="checkbox"
-                  checked={state.settings.sequenceMode === 'triple'}
-                  onChange={e => updateSettings({ sequenceMode: e.target.checked ? 'triple' : 'pair' })}
-                />
-                Secuencia de 3
-              </label>
               <div style={{ marginTop: '0.45rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                {state.settings.sequenceMode === 'triple' ? 'Activa: 123, 231, 312.' : 'Activa: secuencia 1-2 con mini rotacion validada.'}
+                Automatica: con 3 participantes aplica 123, 231, 312. Con 2 participantes aplica 1-2.
               </div>
             </div>
             {[
@@ -1479,7 +2417,7 @@ export default function SecuenciaCierre() {
           <h3 style={{ marginBottom: '1rem' }}>Simulador de rotaciones futuras</h3>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: '1rem', marginBottom: '1rem' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              {activeEmployees.map(emp => (
+              {activeNightEmployees.map(emp => (
                 <label key={emp.id} className="filter-btn">
                   <input
                     type="checkbox"
@@ -1543,6 +2481,10 @@ export default function SecuenciaCierre() {
                     <th>Ultimo</th>
                     <th>Cerro</th>
                     <th>Salio antes</th>
+                    <th>Dia</th>
+                    <th>Intermedio</th>
+                    <th>Noche</th>
+                    <th>FDS libres</th>
                     <th>Ausencias</th>
                   </tr>
                 </thead>
@@ -1556,6 +2498,10 @@ export default function SecuenciaCierre() {
                       <td>{row.last}</td>
                       <td>{row.closed}</td>
                       <td>{row.beforeClose}</td>
+                      <td>{row.morning}</td>
+                      <td>{row.middle}</td>
+                      <td>{row.night}</td>
+                      <td>{row.fullWeekendFree}</td>
                       <td>{row.absences}</td>
                     </tr>
                   ))}

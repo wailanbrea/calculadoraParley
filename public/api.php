@@ -65,6 +65,20 @@ if (!function_exists('getallheaders')) {
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
+if (in_array($action, ['get_vacations', 'request_vacation', 'review_vacation'], true)) {
+    require_once __DIR__ . '/vacation_store.php';
+    try {
+        $state = vacationHandle($action, dirname(__DIR__) . '/server_vacations.json', __DIR__ . '/vacation_seed.json', $closingSequenceFile);
+        echo json_encode(['success' => true, 'state' => $state], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $error) {
+        $code = $error->getCode();
+        http_response_code(in_array($code, [400, 403, 404, 405, 409], true) ? $code : 500);
+        echo json_encode(['success' => false, 'message' => $code >= 400 && $code < 500 ? $error->getMessage() : 'No se pudo procesar el calendario.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
+
 // Acción: get config
 if ($action === 'get') {
     $data = file_get_contents($configFile);
