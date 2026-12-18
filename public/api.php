@@ -1702,6 +1702,85 @@ function nfl_normalize($rows, $awayAbbr, $homeAbbr) {
     ];
 }
 
+// Fetch cacheado para ESPN (su CDN exige User-Agent de navegador y bloquea
+// IPs de datacenter; fallback a relay r.jina.ai que devuelve el JSON como texto).
+function nfl_espn_fetch_cached($url, $key, $ttl = 90, &$error = null) {
+    $cacheFile = sys_get_temp_dir() . '/calcparley_nclespn_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $key) . '.json';
+    if (file_exists($cacheFile) && time() - filemtime($cacheFile) < $ttl) {
+        $c = json_decode((string) file_get_contents($cacheFile), true);
+        if ($c !== null) return $c;
+    }
+    $decoded = null;
+    // 1) directo
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+        ]
+    ]);
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($res !== false && $code >= 200 && $code < 300) {
+        $d = json_decode($res, true);
+        if ($d !== null) $decoded = $d;
+    }
+    // 2) fallback relay jina (JSON embebido en texto markdown)
+    if ($decoded === null) {
+        $relay = 'https://r.jina.ai/' . $url;
+        $ch = curl_init($relay);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_TIMEOUT => 25,
+            CURLOPT_HTTPHEADER => ['User-Agent: Mozilla/5.0']
+        ]);
+        $res2 = curl_exec($ch);
+        $code2 = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($res2 !== false && $code2 >= 200 && $code2 < 300) {
+            $first = strpos((string) $res2, '{');
+            $last = strrpos((string) $res2, '}');
+            if ($first !== false && $last !== false && $last > $first) {
+                $d = json_decode(substr((string) $res2, $first, $last - $first + 1), true);
+                if ($d !== null) $decoded = $d;
+            }
+        }
+    }
+    if ($decoded === null) { $error = 'espn no accesible (directo ' . $code . ')'; return null; }
+    @file_put_contents($cacheFile, json_encode($decoded), LOCK_EX);
+    return $decoded;
+}
+
+function nfl_espn_metrics($eventId, $awayAbbr, $homeAbbr, &$error) {
+    $s = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' . $eventId, 'nfl_espn_sum_' . $eventId, 90, $error);
+    if ($s === null) { $error = 'espn summary'; return null; }
+    $rows = [];
+    foreach (($s['drives']['previous'] ?? []) as $drive) {
+        foreach (($drive['plays'] ?? []) as $p) {
+            if (empty($p['scoringPlay'])) continue;
+            $rows[] = [
+                'seq' => (int) ($p['sequenceNumber'] ?? 0),
+                'quarter' => $p['period']['number'] ?? 1,
+                'clock' => $p['clock']['displayValue'] ?? '15:00',
+                'away' => (int) ($p['awayScore'] ?? 0),
+                'home' => (int) ($p['homeScore'] ?? 0),
+                'type' => $p['type']['text'] ?? '',
+                'desc' => $p['text'] ?? ''
+            ];
+        }
+    }
+    usort($rows, fn($a, $b) => $a['seq'] <=> $b['seq']);
+    return nfl_normalize($rows, $awayAbbr, $homeAbbr);
+}
+
 function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
     $d = nfl_fetch_cached(
         'https://api.nfl.com/experience/v2/gamedetails/' . $gameId .
@@ -1729,12 +1808,43 @@ function nfl_com_metrics($gameId, $awayAbbr, $homeAbbr, &$error) {
 
 if ($action === 'nfl_compare') {
     $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['date'] ?? '')) ? $_GET['date'] : date('Y-m-d');
+    $ymd = str_replace('-', '', $date);
+    $out = [];
 
-    // NFL.com (server-side). ESPN se consume desde el navegador del usuario
-    // (site.api.espn.com permite CORS y el CDN bloquea IPs de datacenter).
+    // --- ESPN (directo o relay jina si el CDN bloquea la IP del VPS) ---
+    $sbErr = null;
+    $sb = nfl_espn_fetch_cached('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?date=' . $ymd, 'nfl_sb_' . $ymd, 60, $sbErr);
+    $espnByPair = [];
+    foreach (($sb['events'] ?? []) as $ev) {
+        $comp = $ev['competitions'][0] ?? null;
+        if (!$comp) continue;
+        $away = $home = null;
+        foreach ($comp['competitors'] ?? [] as $c) {
+            if (($c['homeAway'] ?? '') === 'away') $away = $c['team']['abbreviation'] ?? null;
+            else $home = $c['team']['abbreviation'] ?? null;
+        }
+        if (!$away || !$home) continue;
+        if (cmp_eventLocalDate($ev['date'] ?? '') !== $date) continue;
+        $err = null;
+        $m = nfl_espn_metrics($ev['id'], $away, $home, $err);
+        $sc = ['away' => 0, 'home' => 0];
+        foreach ($comp['competitors'] ?? [] as $c) {
+            if (($c['homeAway'] ?? '') === 'away') $sc['away'] = (int) ($c['score'] ?? 0);
+            else $sc['home'] = (int) ($c['score'] ?? 0);
+        }
+        $espnByPair[$away . '|' . $home] = [
+            'metrics' => $m,
+            'error' => $err,
+            'status' => $ev['status']['type']['detail'] ?? ($ev['status']['type']['name'] ?? ''),
+            'score' => $sc,
+            'date' => $ev['date'] ?? ''
+        ];
+    }
+
+    // --- NFL.com (fechas UTC: ventana ±1 dia, match por par de equipos) ---
     $weekResp = nfl_fetch_cached('https://api.nfl.com/football/v2/weeks/date/' . $date, 'nfl_week_' . $date, 300);
     $week = $weekResp['week'] ?? null;
-    $out = [];
+    $nflByPair = [];
     if ($week !== null) {
         $gamesResp = nfl_fetch_cached('https://api.nfl.com/experience/v1/games?season=2026&seasonType=REG&week=' . $week, 'nfl_games_w' . $week, 300);
         $utcWin = [$date, date('Y-m-d', strtotime($date . ' +1 day'))];
@@ -1745,22 +1855,51 @@ if ($action === 'nfl_compare') {
             if (!$away || !$home) continue;
             $err = null;
             $m = nfl_com_metrics($g['id'], $away, $home, $err);
-            $out[] = [
-                'pair' => $away . '|' . $home,
-                'away' => $away,
-                'home' => $home,
-                'nfl' => [
-                    'metrics' => $m,
-                    'error' => $err,
-                    'score' => $m !== null
-                        ? ['away' => (int) $m['finalScore'][0], 'home' => (int) $m['finalScore'][1]]
-                        : ['away' => 0, 'home' => 0],
-                    'date' => $g['date'] ?? ''
-                ]
+            $nflByPair[$away . '|' . $home] = [
+                'metrics' => $m,
+                'error' => $err,
+                'status' => is_array($g['status'] ?? null) ? ($g['status']['name'] ?? $g['status']['id'] ?? '') : (string) ($g['status'] ?? ''),
+                'score' => $m !== null
+                    ? ['away' => (int) $m['finalScore'][0], 'home' => (int) $m['finalScore'][1]]
+                    : ['away' => (int) ($g['awayTeam']['score'] ?? 0), 'home' => (int) ($g['homeTeam']['score'] ?? 0)],
+                'date' => $g['date'] ?? ''
             ];
         }
     }
-    usort($out, fn($a, $b) => strcmp($a['pair'], $b['pair']));
+
+    // --- Merge + coincidencias ---
+    $pairs = array_unique(array_merge(array_keys($espnByPair), array_keys($nflByPair)));
+    sort($pairs);
+    foreach ($pairs as $pair) {
+        [$away, $home] = explode('|', $pair);
+        $e = $espnByPair[$pair] ?? null;
+        $n = $nflByPair[$pair] ?? null;
+        $em = $e['metrics'] ?? null;
+        $nm = $n['metrics'] ?? null;
+        $match = null;
+        if ($em !== null && $nm !== null) {
+            $eq = fn($a, $b) => $a === $b;
+            $match = [
+                'tdAway' => $eq($em['teams'][$away]['td'], $nm['teams'][$away]['td']),
+                'tdHome' => $eq($em['teams'][$home]['td'], $nm['teams'][$home]['td']),
+                'fgAway' => $eq($em['teams'][$away]['fg'], $nm['teams'][$away]['fg']),
+                'fgHome' => $eq($em['teams'][$home]['fg'], $nm['teams'][$home]['fg']),
+                'safetyAway' => $eq($em['teams'][$away]['safety'], $nm['teams'][$away]['safety']),
+                'safetyHome' => $eq($em['teams'][$home]['safety'], $nm['teams'][$home]['safety']),
+                'firstElapsed' => $eq($em['firstElapsed'], $nm['firstElapsed']),
+                'firstIsTD' => $eq($em['firstIsTD'], $nm['firstIsTD']),
+                'lastTeam' => $eq($em['lastTeam'], $nm['lastTeam'])
+            ];
+        }
+        $out[] = [
+            'pair' => $pair,
+            'away' => $away,
+            'home' => $home,
+            'espn' => $e,
+            'nfl' => $n,
+            'match' => $match
+        ];
+    }
 
     echo json_encode(['status' => 'success', 'date' => $date, 'games' => $out]);
     exit;
