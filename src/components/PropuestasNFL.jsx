@@ -124,11 +124,13 @@ export default function PropuestasNFL() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const load = async () => {
+  const load = async (overrideDate) => {
     setLoading(true);
     setError('');
+    const d = overrideDate || date;
     try {
-      const nflResp = await fetch(`api.php?action=nfl_compare&date=${encodeURIComponent(date)}`).then(r => r.json());
+      const r = await fetch('api.php?action=nfl_compare&date=' + encodeURIComponent(d));
+      const nflResp = await r.json();
       if (nflResp.status !== 'success') throw new Error(nflResp.message || 'respuesta inválida');
       setGames(nflResp.games || []);
     } catch (e) {
@@ -145,7 +147,7 @@ export default function PropuestasNFL() {
       <h1 style={S.h1}>🏈 Propuestas NFL</h1>
       <div style={S.sub}>Comparador de resultados entre ESPN y NFL.com: touchdowns totales (incluye pick-six y scoop &amp; score), field goals, safety, minutos de la primera anotación, último equipo en anotar y si la primera anotación fue touchdown.</div>
       <div style={S.bar}>
-        <input type="date" value={date} onChange={e => setDate(e.target.value)} style={S.input} />
+        <input type="date" value={date} onChange={e => { setDate(e.target.value); load(e.target.value); }} style={S.input} />
         <button style={S.btn} onClick={load} disabled={loading}>{loading ? 'Consultando…' : 'Comparar'}</button>
         {games.length > 0 && <span style={S.empty}>{games.length} juegos · {date}</span>}
       </div>
